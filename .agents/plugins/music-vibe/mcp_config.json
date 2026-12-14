@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "music-vibe": {
+      "command": "uv",
+      "args": ["run", "--directory", "backend", "music-vibe-mcp"]
+    }
+  }
+}

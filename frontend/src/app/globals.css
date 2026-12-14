@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #faf7f2;
+  --surface: #ffffff;
+  --surface-warm: #f3eee5;
+  --ink: #1b1917;
+  --ink-muted: #615a52;
+  --border: #e4ddd1;
+  --border-strong: #d3c9b8;
+  --accent: #b64823;
+  --accent-hover: #9a3b1b;
+  --accent-soft: #f9ebe5;
+  --sage: #25644a;
+  --sage-soft: #e7f3ed;
+  --brass: #9b6b16;
+  --brass-soft: #f7f0de;
+}
+
+@layer base {
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif), Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+
+  code,
+  .font-mono {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+}
+
+.studio-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(27, 25, 23, 0.04), 0 6px 20px rgba(27, 25, 23, 0.025);
+}
+
+.studio-surface {
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.studio-btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-radius: 10px;
+  font-weight: 600;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.studio-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.studio-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.studio-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.studio-btn-secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.studio-btn-secondary:hover:not(:disabled) {
+  background: var(--surface-warm);
+  border-color: var(--ink-muted);
+}
+
+.studio-input {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  color: var(--ink);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.studio-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(182, 72, 35, 0.12);
+}
