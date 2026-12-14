@@ -151,7 +151,7 @@ def build_initial_storyboard(ir: MusicalIR, profile: GenreProfile) -> Storyboard
         if start + MIN_CALLOUT_SEC > track_end + 0.25:
             continue
         end = min(track_end, start + required_dur)
-        if end - start < 2.2:
+        if end - start < MIN_CALLOUT_SEC:
             continue
 
         callouts.append(

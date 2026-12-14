@@ -111,6 +111,12 @@ def extract_rhythm_and_timeline(
         n_beats = max(beats_per_bar * 2, round(max(prepared.duration_sec, 4.0) / sec_per_beat))
         beat_times = [round(i * sec_per_beat, 3) for i in range(n_beats)]
     else:
+        # Back-fill missed opening downbeat(s) so bar 1 stays phase-aligned to t=0
+        while beat_times[0] >= 0.65 * sec_per_beat:
+            prev_bt = round(max(0.0, beat_times[0] - sec_per_beat), 3)
+            if prev_bt >= beat_times[0] - 1e-3:
+                break
+            beat_times.insert(0, prev_bt)
         # Ensure beat grid covers through the end of the track cleanly
         while beat_times[-1] + sec_per_beat < prepared.duration_sec - 0.15:
             beat_times.append(round(beat_times[-1] + sec_per_beat, 3))

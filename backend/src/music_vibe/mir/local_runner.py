@@ -94,12 +94,36 @@ class LocalPythonMIRRunner:
         vocal_analysis = VocalAnalysis(present=False)
         if stems.has_vocals and profile.vocal_analysis_mode != "off":
             emit("vocal_acoustics", 0.94, "Extracting vocal intonation, vibrato, range & dynamics")
-            vocal_analysis = analyze_vocal_stem(
+            candidate_vocal = analyze_vocal_stem(
                 stems.vocals_path,
                 timeline.measures,
                 sr=prepared.sample_rate,
                 has_vocals=True,
             )
+            # Under lightweight bandpass HPSS (without neural Demucs), conditional profiles like Jazz
+            # require real singing-voice evidence (vibrato or vocal-formant spectral centroid >= 520 Hz)
+            # so low-centroid instrumental piano/brass comping is not misclassified as singing.
+            has_vibrato_event = any(e.technique == "sustained_vibrato" for e in candidate_vocal.events)
+            peak_centroids = [
+                float(e.metrics.get("spectral_centroid_hz", 0.0))
+                for e in candidate_vocal.events
+                if "spectral_centroid_hz" in e.metrics
+            ]
+            max_centroid = max(peak_centroids, default=0.0)
+            if (
+                stems.backend_used == "lightweight_hpss"
+                and profile.vocal_analysis_mode == "conditional"
+                and candidate_vocal.overall_summary is not None
+                and candidate_vocal.overall_summary.vibrato_avg_rate_hz <= 0.0
+                and not has_vibrato_event
+                and max_centroid < 520.0
+            ):
+                vocal_analysis = VocalAnalysis(present=False)
+                for sec in sections:
+                    if sec.recommended_visual_focus == "vocal_performance":
+                        sec.recommended_visual_focus = profile.default_visual_focus
+            else:
+                vocal_analysis = candidate_vocal
             gc.collect()
 
         # Persist backend provenance metadata inside mir/ for .mvibe.zip reproducibility

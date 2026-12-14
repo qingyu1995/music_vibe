@@ -95,5 +95,26 @@ def mcp() -> None:
     run_mcp_main()
 
 
+@main.command()
+@click.option("--markdown-out", type=click.Path(path_type=Path), default=None, help="Optional path to save Markdown report.")
+@click.option("--json-out", type=click.Path(path_type=Path), default=None, help="Optional path to save JSON report.")
+def benchmark(markdown_out: Path | None, json_out: Path | None) -> None:
+    """Profile laptop RAM, stage latency, and Pop/Jazz/R&B musical accuracy."""
+    from music_vibe.bench import render_benchmark_markdown, run_laptop_benchmark
+
+    click.echo("Running Music Vibe sequential laptop benchmark (Pop, Jazz, R&B/Neo-Soul)...")
+    report = run_laptop_benchmark()
+    md = render_benchmark_markdown(report)
+    click.echo(md)
+    if markdown_out is not None:
+        markdown_out.parent.mkdir(parents=True, exist_ok=True)
+        markdown_out.write_text(md, encoding="utf-8")
+        click.echo(f"Saved Markdown benchmark report to {markdown_out}")
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        click.echo(f"Saved JSON benchmark report to {json_out}")
+
+
 if __name__ == "__main__":
     main()
