@@ -99,3 +99,37 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(182, 72, 35, 0.12);
 }
+
+/* Interactive Vector Sheet Music (Western Verovio, Jianpu, Guitar TAB & Dual) */
+.mv-score-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.mv-measure {
+  cursor: pointer;
+}
+
+.mv-measure .mv-measure-bg {
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.mv-measure:hover .mv-measure-bg {
+  fill: rgba(182, 72, 35, 0.08);
+}
+
+.mv-measure.mv-active .mv-measure-bg {
+  fill: rgba(182, 72, 35, 0.14);
+  stroke: rgba(182, 72, 35, 0.45);
+  stroke-width: 1.5;
+}
+
+.mv-note.mv-active text {
+  fill: var(--accent);
+}
+
+.mv-note.mv-active circle {
+  fill: var(--accent);
+}

@@ -11,14 +11,18 @@ import {
   FolderOpen,
   Mic,
   Music2,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Save,
   Sliders,
   Sparkles,
   Upload,
+  Volume2,
 } from "lucide-react";
 
+import SheetMusicViewer from "@/components/SheetMusicViewer";
 import { api } from "@/lib/api";
 import type {
   GenreProfileInfo,
@@ -55,6 +59,13 @@ const PIPELINE_STAGES = [
   { id: "storyboard", label: "4K Video Draft" },
 ];
 
+function formatClock(sec: number): string {
+  const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
+  const m = Math.floor(safe / 60);
+  const s = Math.floor(safe % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 export default function StudioApp() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [profiles, setProfiles] = useState<GenreProfileInfo[]>([]);
@@ -68,10 +79,17 @@ export default function StudioApp() {
   const [draft, setDraft] = useState<StoryboardDraft | null>(null);
   const [liveMessage, setLiveMessage] = useState<string>("");
 
+  // Synced audio playback state
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [activeMeasure, setActiveMeasure] = useState(1);
+  const [sheetRefreshNonce, setSheetRefreshNonce] = useState(0);
+
   // UI state
   const [activeTab, setActiveTab] = useState<StudioTab>("sheet");
   const [notationView, setNotationView] = useState<NotationFormat>("dual_western_jianpu");
-  const [selectedChordIdx, setSelectedChordIdx] = useState<number>(0);
   const [uploadMode, setUploadMode] = useState<"audio" | "bundle">("audio");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -116,7 +134,7 @@ export default function StudioApp() {
       setOverrideTonic(ir.metadata.global_key.tonic);
       setOverrideMode(ir.metadata.global_key.mode);
       setOverrideBpm(String(Math.round(ir.metadata.bpm_global)));
-      setSelectedChordIdx(0);
+      setActiveMeasure(1);
     } else {
       setAnalysis(null);
     }
@@ -136,6 +154,37 @@ export default function StudioApp() {
       setDraft(null);
     }
   }, []);
+
+  const handleSeekToMeasure = useCallback((measureNum: number, startSec: number) => {
+    setActiveMeasure(measureNum);
+    setCurrentTimeSec(startSec);
+    if (audioRef.current) {
+      audioRef.current.currentTime = Math.max(0, startSec);
+    }
+  }, []);
+
+  const togglePlayback = useCallback(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.paused) {
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, []);
+
+  const handleAudioTimeUpdate = useCallback(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    const t = el.currentTime;
+    setCurrentTimeSec(t);
+    if (analysis && analysis.harmony.length > 0) {
+      const matched = analysis.harmony.find((c) => t >= c.start_sec && t < c.end_sec);
+      if (matched) {
+        setActiveMeasure(matched.measure);
+      }
+    }
+  }, [analysis]);
 
   useEffect(() => {
     (async () => {
@@ -161,6 +210,11 @@ export default function StudioApp() {
   }, []);
 
   const handleClearSelection = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsPlaying(false);
+    setCurrentTimeSec(0);
     setActiveProjectId(null);
     setActiveProject(null);
     setAnalysis(null);
@@ -194,6 +248,7 @@ export default function StudioApp() {
           if (evt.status === "draft_ready" || evt.status === "completed") {
             void loadProjectArtifacts(activeProjectId);
             void refreshProjects();
+            setSheetRefreshNonce((n) => n + 1);
           }
         });
       } catch (err) {
@@ -255,6 +310,7 @@ export default function StudioApp() {
       setOverrideChordSymbol("");
       setAnalysis(updated);
       await loadProjectArtifacts(activeProjectId);
+      setSheetRefreshNonce((n) => n + 1);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to apply overrides");
     } finally {
@@ -313,15 +369,22 @@ export default function StudioApp() {
     }
   };
 
-  const activeProgression = analysis?.progressions[0] ?? null;
+  const activeChord =
+    analysis?.harmony.find((c) => c.measure === activeMeasure) ?? analysis?.harmony[0] ?? null;
+
+  const activeProgression =
+    (activeChord?.progression_id
+      ? analysis?.progressions.find((p) => p.id === activeChord.progression_id)
+      : null) ??
+    analysis?.progressions[0] ??
+    null;
+
   const progressionChords =
     activeProgression && analysis
       ? activeProgression.chord_ids
           .map((cid) => analysis.harmony.find((c) => c.id === cid))
           .filter(Boolean)
       : analysis?.harmony.slice(0, 4) ?? [];
-
-  const activeChord = analysis?.harmony[selectedChordIdx] ?? null;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -699,6 +762,67 @@ export default function StudioApp() {
                 {liveMessage && activeProject.status !== "draft_ready" && (
                   <p className="text-xs font-mono text-[var(--ink-muted)]">{liveMessage}</p>
                 )}
+
+                {/* Persistent Synced Audio Bar */}
+                {activeProject.audio_filename && (
+                  <div className="pt-3 border-t border-[var(--border)] flex flex-wrap items-center gap-3">
+                    <audio
+                      ref={audioRef}
+                      src={api.audioUrl(activeProject.id)}
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      onEnded={() => setIsPlaying(false)}
+                      onTimeUpdate={handleAudioTimeUpdate}
+                      onLoadedMetadata={(e) =>
+                        setAudioDuration(e.currentTarget.duration || analysis?.metadata.duration_sec || 0)
+                      }
+                      preload="metadata"
+                    />
+                    <button
+                      id="btn-audio-toggle"
+                      type="button"
+                      onClick={togglePlayback}
+                      className="studio-btn-primary w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer"
+                      aria-label={isPlaying ? "Pause audio" : "Play audio"}
+                    >
+                      {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                    </button>
+
+                    <div className="flex-1 min-w-[180px] flex items-center gap-2.5">
+                      <span className="text-[11px] font-mono text-[var(--ink-muted)] w-9 text-right">
+                        {formatClock(currentTimeSec)}
+                      </span>
+                      <input
+                        id="audio-scrubber"
+                        type="range"
+                        min={0}
+                        max={Math.max(audioDuration || analysis?.metadata.duration_sec || 1, 0.1)}
+                        step={0.05}
+                        value={currentTimeSec}
+                        onChange={(e) => {
+                          const t = Number(e.target.value);
+                          setCurrentTimeSec(t);
+                          if (audioRef.current) audioRef.current.currentTime = t;
+                          const m = analysis?.harmony.find((c) => t >= c.start_sec && t < c.end_sec);
+                          if (m) setActiveMeasure(m.measure);
+                        }}
+                        className="flex-1 accent-[var(--accent)] cursor-pointer"
+                      />
+                      <span className="text-[11px] font-mono text-[var(--ink-muted)] w-9">
+                        {formatClock(audioDuration || analysis?.metadata.duration_sec || 0)}
+                      </span>
+                    </div>
+
+                    {activeChord && (
+                      <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-[var(--surface-warm)] border border-[var(--border)] text-xs font-mono">
+                        <Volume2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>m.{activeChord.measure}</span>
+                        <span className="font-semibold text-[var(--ink)]">{activeChord.symbol}</span>
+                        <span className="text-[var(--accent)]">{activeChord.roman_numeral}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Studio Navigation Tabs */}
@@ -758,18 +882,11 @@ export default function StudioApp() {
                           {activeProgression ? activeProgression.label : "Harmonic Sequence"}
                         </h3>
                       </div>
-                      <select
-                        id="select-notation-view"
-                        value={notationView}
-                        onChange={(e) => setNotationView(e.target.value as NotationFormat)}
-                        className="studio-input px-3 py-1.5 text-xs font-medium"
-                      >
-                        {Object.entries(NOTATION_LABELS).map(([k, label]) => (
-                          <option key={k} value={k}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
+                      {activeChord?.recommended_scale && (
+                        <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[var(--surface-warm)] border border-[var(--border)] text-[var(--ink-muted)]">
+                          Scale: <strong className="text-[var(--ink)]">{activeChord.recommended_scale}</strong>
+                        </span>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -780,11 +897,7 @@ export default function StudioApp() {
                           <button
                             key={ch.id}
                             type="button"
-                            onClick={() =>
-                              setSelectedChordIdx(
-                                analysis.harmony.findIndex((item) => item.id === ch.id)
-                              )
-                            }
+                            onClick={() => handleSeekToMeasure(ch.measure, ch.start_sec)}
                             className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
                               isActive
                                 ? "bg-[var(--ink)] text-[#faf7f2] border-[var(--ink)]"
@@ -817,66 +930,17 @@ export default function StudioApp() {
                     </div>
                   </div>
 
-                  {/* Canonical IR Bar-by-Bar Notation Preview (Phase 3 will swap in Verovio + Jianpu + AlphaTab SVGs) */}
-                  <div className="studio-card p-5">
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-lg font-semibold">
-                        Measure Map — {NOTATION_LABELS[notationView]}
-                      </h3>
-                      <span className="text-xs text-[var(--ink-muted)]">
-                        Phase 1 IR preview · Vector SVG engravers connect in Phase 3
-                      </span>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="border-b border-[var(--border)] text-[var(--ink-muted)]">
-                            <th className="py-2 pr-3 font-medium">Bar</th>
-                            <th className="py-2 pr-3 font-medium">Time</th>
-                            <th className="py-2 pr-3 font-medium">Chord</th>
-                            <th className="py-2 pr-3 font-medium">Roman</th>
-                            <th className="py-2 pr-3 font-medium">Western Pitch</th>
-                            <th className="py-2 pr-3 font-medium">Jianpu (简谱)</th>
-                            <th className="py-2 font-medium">Guitar TAB</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {analysis.harmony.map((ch) => {
-                            const note = analysis.tracks[0]?.notes.find(
-                              (n) => n.measure === ch.measure
-                            );
-                            return (
-                              <tr
-                                key={ch.id}
-                                className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-warm)]"
-                              >
-                                <td className="py-2 pr-3 font-mono font-medium">m.{ch.measure}</td>
-                                <td className="py-2 pr-3 font-mono text-[var(--ink-muted)]">
-                                  {ch.start_sec.toFixed(1)}s
-                                </td>
-                                <td className="py-2 pr-3 font-mono font-semibold">{ch.symbol}</td>
-                                <td className="py-2 pr-3 font-mono text-[var(--accent)]">
-                                  {ch.roman_numeral}
-                                </td>
-                                <td className="py-2 pr-3 font-mono">{note?.pitch_name ?? "—"}</td>
-                                <td className="py-2 pr-3 font-mono">
-                                  {note?.jianpu
-                                    ? `${note.jianpu.accidental}${note.jianpu.degree}`
-                                    : "—"}
-                                </td>
-                                <td className="py-2 font-mono">
-                                  {note?.guitar_tab
-                                    ? `Str ${note.guitar_tab.string} · Fret ${note.guitar_tab.fret}`
-                                    : "—"}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  {/* Interactive Multi-Format Vector Sheet Music (Western Verovio / Jianpu / Guitar TAB / Dual) */}
+                  <SheetMusicViewer
+                    projectId={activeProject.id}
+                    analysis={analysis}
+                    notationFormat={notationView}
+                    onNotationFormatChange={setNotationView}
+                    activeMeasure={activeMeasure}
+                    currentTimeSec={currentTimeSec}
+                    onSeekToMeasure={handleSeekToMeasure}
+                    refreshNonce={sheetRefreshNonce}
+                  />
 
                   {/* Detected Theory & Vocal Highlights */}
                   {analysis.theory_findings.length > 0 && (
