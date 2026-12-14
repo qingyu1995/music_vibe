@@ -207,9 +207,32 @@ export default function StudioApp() {
     }
 
     let unsubscribe: (() => void) | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     (async () => {
       try {
         await loadProjectArtifacts(activeProjectId);
+        pollTimer = setInterval(async () => {
+          try {
+            const latest = await api.project(activeProjectId);
+            setActiveProject(latest);
+            if (latest.status === "draft_ready" || latest.status === "completed") {
+              await loadProjectArtifacts(activeProjectId);
+              await refreshProjects();
+              setSheetRefreshNonce((n) => n + 1);
+              if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+              }
+            } else if (latest.status === "failed") {
+              if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+              }
+            }
+          } catch {
+            // Keep SSE primary if transient poll error occurs
+          }
+        }, 2500);
         unsubscribe = api.subscribeEvents(activeProjectId, (evt) => {
           if (evt.event === "video_render") {
             setVideoRenderStatus((prev) => ({
@@ -254,6 +277,7 @@ export default function StudioApp() {
 
     return () => {
       if (unsubscribe) unsubscribe();
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [activeProjectId, loadProjectArtifacts, refreshProjects]);
 
