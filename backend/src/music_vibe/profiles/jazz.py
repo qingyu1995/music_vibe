@@ -24,7 +24,10 @@ JAZZ_PROFILE = GenreProfile(
     ),
     analyzer_passes=(
         "key_mode",
+        "functional_harmony",
+        "jazz_harmony",
         "progression_pattern",
+        "melodic_contour",
         "vocal_performance",
     ),
     default_visual_focus="chord_voicing",

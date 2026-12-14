@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import wave
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -12,13 +11,23 @@ from music_vibe.api.app import create_app
 from music_vibe.config import Settings
 
 
-def _make_wav_bytes(duration_sec: float = 1.0, sample_rate: int = 8000) -> bytes:
+def _make_wav_bytes(duration_sec: float = 4.0, sample_rate: int = 22050) -> bytes:
+    import numpy as np
+    import soundfile as sf
+
+    t = np.linspace(0.0, duration_sec, int(duration_sec * sample_rate), endpoint=False)
+    # G major chord pad + centered vocal tone (B4=493.88 Hz) with gentle vibrato
+    pad = (
+        0.22 * np.sin(2 * np.pi * 196.0 * t)
+        + 0.18 * np.sin(2 * np.pi * 246.94 * t)
+        + 0.18 * np.sin(2 * np.pi * 293.66 * t)
+    )
+    f0 = 493.88 * (2.0 ** ((0.35 * np.sin(2 * np.pi * 5.4 * t)) / 12.0))
+    voc = 0.42 * np.sin(2 * np.pi * np.cumsum(f0) / sample_rate)
+    sig = np.clip(pad + voc, -0.95, 0.95).astype(np.float32)
+
     buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(b"\x00\x00" * int(duration_sec * sample_rate))
+    sf.write(buf, sig, sample_rate, format="WAV", subtype="PCM_16")
     return buf.getvalue()
 
 
@@ -31,13 +40,14 @@ def test_full_phase1_project_lifecycle_and_bundle_roundtrip(tmp_path: Path) -> N
         health = client.get("/api/health")
         assert health.status_code == 200
         assert health.json()["deployment_mode"] == "laptop_lightweight"
+        assert health.json()["mir_runner"] == "local_python_mir_v2"
         assert "modern_pop" in health.json()["registered_profiles"]
         assert "jazz" in health.json()["registered_profiles"]
 
         profiles = client.get("/api/profiles").json()
         assert len(profiles) >= 2
 
-        # 2. Upload audio (without auto-running async worker, then run deterministically)
+        # 2. Upload real tonal audio (without auto-running async worker, then run deterministically)
         wav = _make_wav_bytes()
         resp = client.post(
             "/api/projects",
@@ -55,43 +65,52 @@ def test_full_phase1_project_lifecycle_and_bundle_roundtrip(tmp_path: Path) -> N
 
         asyncio.run(app.state.orchestrator.run_analysis(pid))
 
-        # 4. Verify Canonical IR, vocal performance, recognized progressions, essay, and 4K draft
+        # 4. Verify Canonical IR, vocal performance, harmony, essay, and 4K draft
         analysis = client.get(f"/api/projects/{pid}/analysis").json()
         assert analysis["metadata"]["has_vocals"] is True
         assert analysis["vocal_analysis"]["present"] is True
-        assert len(analysis["progressions"]) >= 1
+        assert len(analysis["harmony"]) >= 1
 
         essay = client.get(f"/api/projects/{pid}/essay").json()
         assert "Vocal Performance Analysis" in essay["markdown"]
 
         draft = client.get(f"/api/projects/{pid}/video/draft").json()
         assert draft["video_config"]["resolution"] == "3840x2160"
-        assert len(draft["scenes"]) >= 2
+        assert len(draft["scenes"]) >= 1
 
         # 5. Ask a Draft Q&A "What-If" question
         qa_resp = client.post(
             f"/api/projects/{pid}/video/draft/qa",
             json={
-                "anchor_measure": 4,
-                "question": "Why use Cadd9 instead of C major here?",
-                "alternative_chord": "C",
+                "anchor_measure": 1,
+                "question": "Why use G instead of Em here?",
+                "alternative_chord": "Em",
             },
         )
         assert qa_resp.status_code == 200
         qa = qa_resp.json()
-        assert qa["anchor_measure"] == 4
-        assert "Alternative (B): C" == qa["alternative"]["label"]
+        assert qa["anchor_measure"] == 1
+        assert "Alternative (B): Em" == qa["alternative"]["label"]
 
         updated_draft = client.get(f"/api/projects/{pid}/video/draft").json()
         assert len(updated_draft["qa_comparisons"]) == 1
 
-        # 6. Apply non-destructive overrides (skips MIR)
+        # 6. Apply non-destructive overrides (key + borrowed chord -> triggers ModalInterchangePass)
+        first_chord_id = analysis["harmony"][0]["id"]
         override_resp = client.patch(
             f"/api/projects/{pid}/overrides",
-            json={"global_key": {"tonic": "A", "mode": "major"}, "bpm_global": 122.0},
+            json={
+                "global_key": {"tonic": "G", "mode": "major"},
+                "bpm_global": 122.0,
+                "chords": [{"chord_id": first_chord_id, "symbol": "Cm"}],
+            },
         )
         assert override_resp.status_code == 200
-        assert override_resp.json()["metadata"]["global_key"]["tonic"] == "A"
+        patched = override_resp.json()
+        assert patched["metadata"]["global_key"]["tonic"] == "G"
+        assert patched["harmony"][0]["symbol"] == "Cm"
+        assert patched["harmony"][0]["roman_numeral"] == "iv"
+        assert any(f["type"] == "modal_interchange" for f in patched["theory_findings"])
 
         # 7. Export portable .mvibe.zip bundle and re-import as a new project
         bundle_resp = client.get(f"/api/projects/{pid}/bundle?include_audio=true")

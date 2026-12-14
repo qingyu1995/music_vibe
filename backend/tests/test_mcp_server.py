@@ -12,12 +12,23 @@ from music_vibe.mcp.server import MusicVibeMCPServer
 
 
 def test_mcp_initialize_list_and_workspace_tools(tmp_path: Path) -> None:
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
     settings = Settings(data_dir=tmp_path / "data", ai_mode="antigravity")
     app = create_app(settings)
 
-    # Seed a project with cached analysis
+    # Seed a project with real short jazz audio so LocalPythonMIRRunner runs cleanly
+    sr = 22050
+    t = np.linspace(0.0, 2.0, sr * 2, endpoint=False)
+    sig = (0.3 * np.sin(2 * np.pi * 233.08 * t) + 0.25 * np.sin(2 * np.pi * 293.66 * t)).astype(np.float32)
+    buf = io.BytesIO()
+    sf.write(buf, sig, sr, format="WAV", subtype="PCM_16")
+
     ws = app.state.orchestrator.workspace_for("proj_mcp01")
-    ws.save_audio("jazz_demo.wav", b"RIFF0000WAVE")
+    ws.save_audio("jazz_demo.wav", buf.getvalue())
     app.state.db.create_project(
         project_id="proj_mcp01",
         title="Autumn Leaves Demo",

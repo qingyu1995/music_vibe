@@ -18,6 +18,13 @@ export interface HealthInfo {
   deployment_mode: string;
   ai_mode: string;
   active_llm_provider: string;
+  mir_runner?: string;
+  vocal_critic_backend?: string;
+  optional_ml_available?: {
+    demucs: boolean;
+    muscriptor: boolean;
+    basic_pitch: boolean;
+  };
   max_concurrent_jobs: number;
   registered_profiles: string[];
   registered_analyzers: string[];
@@ -67,6 +74,7 @@ export interface ChordEvent {
   progression_id: string | null;
   progression_index: number | null;
   function: string;
+  jazz_tags?: string[];
   recommended_scale: string | null;
 }
 
