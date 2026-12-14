@@ -1,0 +1,326 @@
+"""FastAPI application with REST + SSE endpoints for Music Vibe Phase 1."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel, Field
+
+from music_vibe import __version__
+from music_vibe.config import Settings, get_settings
+from music_vibe.core import (
+    Database,
+    EventBus,
+    PipelineOrchestrator,
+    ProjectRecord,
+    export_bundle_bytes,
+    import_bundle_bytes,
+)
+from music_vibe.llm import create_llm_provider
+from music_vibe.profiles import default_profile_registry
+from music_vibe.storyboard.schema import QAComparisonSegment, StoryboardDraft
+from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry
+
+
+class AnalyzeRequest(BaseModel):
+    force_stages: list[str] = Field(default_factory=list)
+
+
+class RegenerateEssayRequest(BaseModel):
+    depth: str = "intermediate"
+    custom_focus: str | None = None
+    ai_mode: str | None = None
+
+
+class DraftQARequest(BaseModel):
+    anchor_measure: int = Field(ge=1)
+    question: str = Field(min_length=3)
+    alternative_chord: str | None = None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or get_settings()
+    cfg.ensure_dirs()
+
+    db = Database(cfg.db_path)
+    event_bus = EventBus()
+    llm_provider = create_llm_provider(cfg)
+    orchestrator = PipelineOrchestrator(
+        db=db,
+        projects_dir=cfg.projects_dir,
+        event_bus=event_bus,
+        llm_provider=llm_provider,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        orchestrator.start_worker()
+        try:
+            yield
+        finally:
+            await orchestrator.stop_worker()
+
+    app = FastAPI(
+        title="Music Vibe API",
+        version=__version__,
+        description="Laptop-first automatic music theory & vocal performance analysis backend.",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[cfg.frontend_url, "http://127.0.0.1:3000", "http://localhost:3000"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Expose internals on app.state for clean testing and introspection
+    app.state.settings = cfg
+    app.state.db = db
+    app.state.event_bus = event_bus
+    app.state.orchestrator = orchestrator
+
+    @app.get("/api/health")
+    async def health() -> dict:
+        return {
+            "status": "ok",
+            "version": __version__,
+            "deployment_mode": "laptop_lightweight",
+            "ai_mode": cfg.ai_mode,
+            "active_llm_provider": llm_provider.provider_name,
+            "max_concurrent_jobs": cfg.max_concurrent_jobs,
+            "registered_profiles": [p.id for p in default_profile_registry.list_profiles()],
+            "registered_analyzers": default_analyzer_registry.list_passes(),
+        }
+
+    @app.get("/api/profiles")
+    async def list_profiles() -> list[dict]:
+        return [asdict(p) for p in default_profile_registry.list_profiles()]
+
+    @app.get("/api/projects", response_model=list[ProjectRecord])
+    async def list_projects() -> list[ProjectRecord]:
+        return db.list_projects()
+
+    @app.post("/api/projects", response_model=ProjectRecord, status_code=201)
+    async def create_project(
+        file: Annotated[UploadFile, File(...)],
+        title: Annotated[str | None, Form()] = None,
+        genre_profile: Annotated[str, Form()] = "modern_pop",
+        ai_mode: Annotated[str | None, Form()] = None,
+        auto_analyze: Annotated[bool, Form()] = True,
+    ) -> ProjectRecord:
+        if not default_profile_registry.has(genre_profile):
+            raise HTTPException(status_code=400, detail=f"Unknown genre profile: {genre_profile}")
+
+        filename = Path(file.filename or "audio.wav").name
+        project_title = (title or Path(filename).stem).strip() or "Untitled Track"
+        project_id = f"proj_{uuid.uuid4().hex[:10]}"
+
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+
+        ws = orchestrator.workspace_for(project_id)
+        ws.save_audio(filename, content)
+
+        record = db.create_project(
+            project_id=project_id,
+            title=project_title,
+            audio_filename=filename,
+            genre_profile=genre_profile,
+            ai_mode=ai_mode or cfg.ai_mode,
+        )
+
+        if auto_analyze:
+            await orchestrator.enqueue_analysis(project_id)
+            updated = db.get_project(project_id)
+            if updated:
+                return updated
+        return record
+
+    @app.post("/api/projects/import", response_model=ProjectRecord, status_code=201)
+    async def import_project_bundle(file: Annotated[UploadFile, File(...)]) -> ProjectRecord:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Uploaded .mvibe.zip bundle is empty.")
+
+        project_id = f"proj_{uuid.uuid4().hex[:10]}"
+        ws = orchestrator.workspace_for(project_id)
+        try:
+            manifest = import_bundle_bytes(raw, ws)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid .mvibe.zip bundle: {exc}") from exc
+
+        profile_id = manifest.genre_profile if default_profile_registry.has(manifest.genre_profile) else "modern_pop"
+        cached = ws.detected_cached_stages()
+        status = "draft_ready" if "storyboard" in cached else ("analyzing" if cached else "created")
+
+        return db.create_project(
+            project_id=project_id,
+            title=manifest.title,
+            audio_filename=manifest.audio_filename,
+            genre_profile=profile_id,
+            ai_mode=manifest.ai_mode,
+            status=status,
+            completed_stages=cached,
+        )
+
+    @app.get("/api/projects/{project_id}", response_model=ProjectRecord)
+    async def get_project(project_id: str) -> ProjectRecord:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return record
+
+    @app.get("/api/projects/{project_id}/bundle")
+    async def download_project_bundle(
+        project_id: str,
+        include_audio: bool = Query(default=True),
+    ) -> Response:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        data = export_bundle_bytes(record, ws, include_audio=include_audio)
+        safe_slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{safe_slug}.mvibe.zip"'},
+        )
+
+    @app.post("/api/projects/{project_id}/analyze")
+    async def trigger_analysis(project_id: str, body: AnalyzeRequest | None = None) -> dict:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        force_stages = body.force_stages if body else []
+        job_id = await orchestrator.enqueue_analysis(project_id, force_stages=force_stages)
+        return {"project_id": project_id, "job_id": job_id, "status": "queued"}
+
+    @app.get("/api/projects/{project_id}/events")
+    async def stream_project_events(project_id: str) -> StreamingResponse:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+        async def event_generator() -> AsyncIterator[str]:
+            # Emit immediate snapshot so late-joining UI tabs sync immediately
+            snapshot = {
+                "event": "snapshot",
+                "status": record.status,
+                "stage": record.current_stage,
+                "progress": record.progress,
+                "completed_stages": record.completed_stages,
+            }
+            yield f"data: {json.dumps(snapshot)}\n\n"
+            if record.status in {"draft_ready", "completed", "failed"}:
+                return
+
+            async for evt in event_bus.subscribe(project_id):
+                yield f"data: {json.dumps(evt)}\n\n"
+                if evt.get("status") in {"draft_ready", "completed", "failed"}:
+                    break
+
+        return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    @app.get("/api/projects/{project_id}/analysis", response_model=MusicalIR)
+    async def get_analysis(project_id: str) -> MusicalIR:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ir = orchestrator.workspace_for(project_id).load_analysis()
+        if ir is None:
+            raise HTTPException(status_code=404, detail="Analysis not ready yet")
+        return ir
+
+    @app.patch("/api/projects/{project_id}/overrides", response_model=MusicalIR)
+    async def patch_overrides(project_id: str, patch: OverridesPatch) -> MusicalIR:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if patch.genre_profile and not default_profile_registry.has(patch.genre_profile):
+            raise HTTPException(status_code=400, detail=f"Unknown genre profile: {patch.genre_profile}")
+        ws = orchestrator.workspace_for(project_id)
+        ws.save_overrides(patch)
+        if patch.genre_profile:
+            db.update_project(project_id, genre_profile=patch.genre_profile)
+        return await orchestrator.rederive_after_overrides(project_id)
+
+    @app.get("/api/projects/{project_id}/essay")
+    async def get_essay(project_id: str) -> dict:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        markdown = orchestrator.workspace_for(project_id).load_essay()
+        if markdown is None:
+            raise HTTPException(status_code=404, detail="Essay not ready yet")
+        return {"project_id": project_id, "markdown": markdown}
+
+    @app.post("/api/projects/{project_id}/essay/regenerate")
+    async def regenerate_essay(project_id: str, req: RegenerateEssayRequest) -> dict:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        if ir is None:
+            raise HTTPException(status_code=400, detail="Run analysis before regenerating essay")
+        profile = default_profile_registry.get(record.genre_profile)
+        provider = create_llm_provider(cfg, override_mode=req.ai_mode or record.ai_mode)
+        markdown = await provider.generate_essay(
+            ir, profile, depth=req.depth, custom_focus=req.custom_focus
+        )
+        ws.save_essay(markdown)
+        return {"project_id": project_id, "provider": provider.provider_name, "markdown": markdown}
+
+    @app.get("/api/projects/{project_id}/video/draft", response_model=StoryboardDraft)
+    async def get_video_draft(project_id: str) -> StoryboardDraft:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        draft = orchestrator.workspace_for(project_id).load_storyboard()
+        if draft is None:
+            raise HTTPException(status_code=404, detail="Video draft not ready yet")
+        return draft
+
+    @app.put("/api/projects/{project_id}/video/draft", response_model=StoryboardDraft)
+    async def save_video_draft(project_id: str, draft: StoryboardDraft) -> StoryboardDraft:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ws.save_storyboard(draft)
+        return draft
+
+    @app.post("/api/projects/{project_id}/video/draft/qa", response_model=QAComparisonSegment)
+    async def ask_draft_qa(project_id: str, req: DraftQARequest) -> QAComparisonSegment:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        draft = ws.load_storyboard()
+        if ir is None or draft is None:
+            raise HTTPException(status_code=400, detail="Analysis and video draft must exist first")
+
+        provider = create_llm_provider(cfg, override_mode=record.ai_mode)
+        qa_segment = await provider.answer_draft_qa(
+            ir,
+            anchor_measure=req.anchor_measure,
+            question=req.question,
+            alternative_chord=req.alternative_chord,
+        )
+        draft.qa_comparisons.append(qa_segment)
+        ws.save_storyboard(draft)
+        return qa_segment
+
+    return app
+
+
+app = create_app()

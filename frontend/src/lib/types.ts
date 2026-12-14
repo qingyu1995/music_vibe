@@ -1,0 +1,203 @@
+export type VisualFocusMode =
+  | "melody_contour"
+  | "chord_voicing"
+  | "rhythm_tempo"
+  | "vocal_performance"
+  | "instrument_spotlight";
+
+export type NotationFormat =
+  | "western"
+  | "jianpu"
+  | "guitar_tab"
+  | "dual_western_jianpu"
+  | "dual_western_tab";
+
+export interface HealthInfo {
+  status: string;
+  version: string;
+  deployment_mode: string;
+  ai_mode: string;
+  active_llm_provider: string;
+  max_concurrent_jobs: number;
+  registered_profiles: string[];
+  registered_analyzers: string[];
+}
+
+export interface GenreProfileInfo {
+  id: string;
+  display_name: string;
+  description: string;
+  quantize_grid: number;
+  swing_expected: boolean;
+  chord_vocabulary: string;
+  vocal_analysis_mode: string;
+  default_notation: NotationFormat;
+  supported_notations: NotationFormat[];
+  default_visual_focus: VisualFocusMode;
+  essay_focus_points: string[];
+}
+
+export interface ProjectRecord {
+  id: string;
+  title: string;
+  audio_filename: string | null;
+  genre_profile: string;
+  ai_mode: string;
+  status: string;
+  current_stage: string | null;
+  progress: number;
+  error_message: string | null;
+  completed_stages: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChordEvent {
+  id: string;
+  measure: number;
+  beat: number;
+  start_sec: number;
+  end_sec: number;
+  symbol: string;
+  root: string;
+  quality: string;
+  pitch_classes: string[];
+  roman_numeral: string;
+  key_context: string;
+  progression_id: string | null;
+  progression_index: number | null;
+  function: string;
+  recommended_scale: string | null;
+}
+
+export interface ProgressionInfo {
+  id: string;
+  label: string;
+  measure_range: [number, number];
+  roman_sequence: string[];
+  chord_ids: string[];
+}
+
+export interface SectionInfo {
+  id: string;
+  label: string;
+  start_measure: number;
+  end_measure: number;
+  start_sec: number;
+  end_sec: number;
+  recommended_visual_focus: VisualFocusMode;
+}
+
+export interface NoteEvent {
+  id: string;
+  midi: number;
+  pitch_name: string;
+  jianpu?: { degree: string; accidental: string; octave_shift: number } | null;
+  guitar_tab?: { string: number; fret: number } | null;
+  measure: number;
+  beat: number;
+  duration_beats: number;
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface VocalAnalysis {
+  present: boolean;
+  range?: { low: string; high: string; tessitura: string } | null;
+  overall_summary?: {
+    pitch_accuracy_score: number;
+    vibrato_avg_rate_hz: number;
+    dynamic_range_db: number;
+    critic_backend: string;
+  } | null;
+  events: Array<{
+    id: string;
+    measure_range: [number, number];
+    time_range: [number, number];
+    technique: string;
+    metrics: Record<string, unknown>;
+    critique: string;
+  }>;
+}
+
+export interface MusicalIR {
+  schema_version: string;
+  metadata: {
+    title: string;
+    duration_sec: number;
+    genre_profile: string;
+    has_vocals: boolean;
+    has_guitar: boolean;
+    bpm_global: number;
+    time_signature: string;
+    feel: { type: string; swing_ratio: number };
+    global_key: { tonic: string; mode: string };
+  };
+  sections: SectionInfo[];
+  progressions: ProgressionInfo[];
+  harmony: ChordEvent[];
+  tracks: Array<{ id: string; role: string; instrument: string; notes: NoteEvent[] }>;
+  vocal_analysis: VocalAnalysis;
+  theory_findings: Array<{
+    id: string;
+    category: string;
+    type: string;
+    importance: number;
+    measure_range: [number, number];
+    time_range: [number, number];
+    recommended_visual_focus: VisualFocusMode;
+    summary: string;
+  }>;
+}
+
+export interface SceneSegment {
+  id: string;
+  section_id: string | null;
+  title: string;
+  start_measure: number;
+  end_measure: number;
+  start_sec: number;
+  end_sec: number;
+  notation_mode: NotationFormat;
+  visual_focus: VisualFocusMode;
+  progression_label: string | null;
+}
+
+export interface CalloutItem {
+  id: string;
+  start_sec: number;
+  end_sec: number;
+  anchor_measure: number;
+  category: string;
+  title: string;
+  body: string;
+  highlight_measures: number[];
+}
+
+export interface QAComparisonSegment {
+  id: string;
+  anchor_measure: number;
+  trigger_sec: number;
+  question: string;
+  explanation: string;
+  original: { label: string; chord_symbol: string; pitch_classes: string[] };
+  alternative: { label: string; chord_symbol: string; pitch_classes: string[] };
+  duration_sec: number;
+}
+
+export interface StoryboardDraft {
+  version: string;
+  video_config: {
+    resolution: "3840x2160" | "1920x1080";
+    fps: 30 | 60;
+    theme: "warm_studio" | "midnight_studio" | "concert_ivory";
+    default_notation_mode: NotationFormat;
+    show_progression_strip: boolean;
+    show_roman_numerals: boolean;
+    show_chord_scales: boolean;
+    show_vocal_hud: boolean;
+  };
+  scenes: SceneSegment[];
+  callouts: CalloutItem[];
+  qa_comparisons: QAComparisonSegment[];
+}
