@@ -8,7 +8,7 @@ Music Vibe takes an audio recording (starting with **Modern Pop** and **Jazz**, 
 - **Grounded Theory & Vocal Essay**: Structured music theory analysis (form, chord progressions, cadences, modal borrowing, jazz `ii–V–I` & chord-scales) plus **Vocal Performance Analysis** (pitch accuracy, vibrato, range, dynamics, expression) whenever vocals are detected.
 - **4K Play-Through Analysis Video (with Interactive Draft & Q&A Studio)**: **4K UHD (`3840×2160`)** play-through video featuring scrolling sheet music, a **Recognized Chord Progression Strip**, 5 **Dynamic Focus Visualizers** (melody, chord keyboard/fretboard, groove/tempo, vocals, featured instruments), and **Draft Q&A "What-If" A/B chord comparisons**—reviewed and edited in a human-readable Visual Storyboard UI before rendering.
 
-Read the full architecture and phased roadmap in [docs/DESIGN.md](docs/DESIGN.md), view the live Web UI visual tour in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md), and inspect measured laptop RAM/runtime/accuracy results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Read the full architecture and phased roadmap in [docs/DESIGN.md](docs/DESIGN.md), follow the mobile/chat prompt guide in [docs/MOBILE_GUIDE.md](docs/MOBILE_GUIDE.md), view the live Web UI visual tour in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md), and inspect measured laptop RAM/runtime/accuracy results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
