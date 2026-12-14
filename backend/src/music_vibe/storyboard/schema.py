@@ -76,3 +76,32 @@ class StoryboardDraft(BaseModel):
     scenes: list[SceneSegment] = Field(default_factory=list)
     callouts: list[CalloutItem] = Field(default_factory=list)
     qa_comparisons: list[QAComparisonSegment] = Field(default_factory=list)
+
+
+class StoryboardValidationReport(BaseModel):
+    """Readability-budget and timing check report for a storyboard draft."""
+
+    valid: bool = True
+    scene_count: int = 0
+    callout_count: int = 0
+    qa_insert_count: int = 0
+    base_duration_sec: float = 0.0
+    effective_duration_sec: float = 0.0
+    warnings: list[str] = Field(default_factory=list)
+
+
+class VideoRenderStatus(BaseModel):
+    """Status and metadata for a 4K/1080p MP4 render job."""
+
+    status: Literal["idle", "queued", "rendering", "completed", "failed"] = "idle"
+    job_id: str | None = None
+    resolution: Literal["3840x2160", "1920x1080"] = "3840x2160"
+    fps: Literal[30, 60] = 30
+    encoder: str = "libx264"
+    engine: str = "remotion"
+    progress: float = 0.0
+    message: str = "Ready to render"
+    output_filename: str | None = None
+    file_size_bytes: int | None = None
+    duration_sec: float | None = None
+    error: str | None = None

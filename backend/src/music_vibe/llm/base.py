@@ -104,11 +104,27 @@ class GroundedTemplateProvider:
         question: str,
         alternative_chord: str | None = None,
     ) -> QAComparisonSegment:
+        from music_vibe.synth.voicings import describe_harmonic_contrast, parse_chord_symbol
+
         chord = next((c for c in ir.harmony if c.measure == anchor_measure), ir.harmony[0] if ir.harmony else None)
-        orig_symbol = chord.symbol if chord else "I"
-        orig_pcs = chord.pitch_classes if chord else ["C", "E", "G"]
+        orig_symbol = chord.symbol if chord else "C"
+        _, parsed_orig_pcs, _ = parse_chord_symbol(orig_symbol)
+        orig_pcs = chord.pitch_classes if chord and chord.pitch_classes else parsed_orig_pcs
         trigger_sec = chord.start_sec if chord else 0.0
-        alt_symbol = alternative_chord or ("F7" if "B7" in orig_symbol else "IV")
+
+        # Pick a sensible musical alternative when user didn't specify one
+        if alternative_chord and alternative_chord.strip():
+            alt_symbol = alternative_chord.strip()
+        elif "7" in orig_symbol and "maj7" not in orig_symbol.lower():
+            alt_symbol = f"{ir.metadata.global_key.tonic}maj7"
+        elif orig_symbol.endswith("m") or "m7" in orig_symbol:
+            alt_symbol = orig_symbol.replace("m7", "7").replace("m", "")
+        else:
+            alt_symbol = f"{ir.metadata.global_key.tonic}m7"
+
+        _, alt_pcs, _ = parse_chord_symbol(alt_symbol)
+        contrast = describe_harmonic_contrast(orig_symbol, orig_pcs, alt_symbol, alt_pcs)
+        roman_note = f" ({chord.roman_numeral})" if chord and chord.roman_numeral else ""
 
         return QAComparisonSegment(
             id=f"qa_{uuid.uuid4().hex[:8]}",
@@ -116,8 +132,8 @@ class GroundedTemplateProvider:
             trigger_sec=trigger_sec,
             question=question,
             explanation=(
-                f"At measure {anchor_measure}, {orig_symbol} creates distinct voice-leading tension and color "
-                f"compared with {alt_symbol}. Listen to Original (A) vs. Alternative (B) back-to-back to hear the contrast."
+                f"At measure {anchor_measure}, {orig_symbol}{roman_note} shapes the phrase in {ir.metadata.global_key.label} "
+                f"differently than {alt_symbol}. {contrast} Listen to Original (A) then Alternative (B) back-to-back."
             ),
             original=QAComparisonOption(
                 label=f"Original (A): {orig_symbol}",
@@ -127,7 +143,7 @@ class GroundedTemplateProvider:
             alternative=QAComparisonOption(
                 label=f"Alternative (B): {alt_symbol}",
                 chord_symbol=alt_symbol,
-                pitch_classes=[],
+                pitch_classes=alt_pcs,
             ),
             duration_sec=12.0,
         )

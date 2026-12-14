@@ -108,6 +108,39 @@ class ProjectWorkspace:
     def notation_dir(self) -> Path:
         return self.root / "notation"
 
+    @property
+    def qa_audio_dir(self) -> Path:
+        return self.root / "qa_audio"
+
+    @property
+    def video_dir(self) -> Path:
+        return self.root / "video"
+
+    def qa_audio_path(self, qa_id: str, variant: str) -> Path | None:
+        safe_id = Path(qa_id).name
+        v = variant.lower()
+        if v not in {"a", "b"}:
+            return None
+        path = self.qa_audio_dir / f"{safe_id}_{v}.wav"
+        return path if path.exists() else None
+
+    def video_output_path(self) -> Path:
+        return self.video_dir / "music_vibe_output.mp4"
+
+    def save_render_status(self, status: object) -> None:
+        self.video_dir.mkdir(parents=True, exist_ok=True)
+        if hasattr(status, "model_dump_json"):
+            content = status.model_dump_json(indent=2)
+        else:
+            content = json.dumps(status, indent=2)
+        (self.video_dir / "render_status.json").write_text(content, encoding="utf-8")
+
+    def load_render_status(self) -> dict | None:
+        p = self.video_dir / "render_status.json"
+        if not p.exists():
+            return None
+        return json.loads(p.read_text(encoding="utf-8"))
+
     def clear_notation_cache(self) -> None:
         if self.notation_dir.exists():
             for f in self.notation_dir.glob("*.json"):

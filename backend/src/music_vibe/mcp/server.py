@@ -21,7 +21,13 @@ from music_vibe.essay import (
     validate_and_hydrate_essay,
 )
 from music_vibe.profiles import default_profile_registry
-from music_vibe.storyboard.schema import StoryboardDraft
+from music_vibe.storyboard import (
+    QAComparisonOption,
+    QAComparisonSegment,
+    StoryboardDraft,
+    validate_storyboard,
+)
+from music_vibe.synth import parse_chord_symbol, synthesize_qa_comparison_audio
 
 MCP_TOOLS: list[dict[str, Any]] = [
     {
@@ -66,7 +72,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "save_storyboard",
-        "description": "Save a validated 4K video storyboard draft (StoryboardDraft JSON) for the Web UI timeline.",
+        "description": "Validate readability budget and save a 4K video storyboard draft (StoryboardDraft JSON) for the Web UI timeline.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -74,6 +80,21 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "storyboard": {"type": "object"},
             },
             "required": ["project_id", "storyboard"],
+        },
+    },
+    {
+        "name": "add_qa_comparison",
+        "description": "Insert a Pause-and-Compare 'What-If' Q&A segment at a measure and synthesize local Original (A) vs Alternative (B) audio clips.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "anchor_measure": {"type": "integer", "minimum": 1},
+                "question": {"type": "string"},
+                "explanation": {"type": "string"},
+                "alternative_chord": {"type": "string"},
+            },
+            "required": ["project_id", "anchor_measure", "question", "explanation", "alternative_chord"],
         },
     },
 ]
@@ -136,7 +157,54 @@ class MusicVibeMCPServer:
             ws = self._workspace(project_id)
             ws.save_storyboard(draft)
             self.db.update_project(project_id, completed_stages=ws.detected_cached_stages())
-            return {"saved": True, "project_id": project_id, "scenes": len(draft.scenes), "callouts": len(draft.callouts)}
+            ir = ws.load_analysis()
+            report = validate_storyboard(draft, ir).model_dump() if ir is not None else None
+            return {
+                "saved": True,
+                "project_id": project_id,
+                "scenes": len(draft.scenes),
+                "callouts": len(draft.callouts),
+                "validation": report,
+            }
+
+        if name == "add_qa_comparison":
+            import uuid
+
+            project_id = str(arguments["project_id"])
+            anchor_measure = int(arguments["anchor_measure"])
+            question = str(arguments["question"])
+            explanation = str(arguments["explanation"])
+            alt_symbol = str(arguments["alternative_chord"])
+            ws = self._workspace(project_id)
+            ir = ws.load_analysis()
+            draft = ws.load_storyboard()
+            if ir is None or draft is None:
+                raise ValueError(f"Analysis and storyboard draft must exist for project '{project_id}'.")
+            chord = next((c for c in ir.harmony if c.measure == anchor_measure), ir.harmony[0] if ir.harmony else None)
+            orig_symbol = chord.symbol if chord else "C"
+            _, orig_pcs, _ = parse_chord_symbol(orig_symbol)
+            _, alt_pcs, _ = parse_chord_symbol(alt_symbol)
+            qa = QAComparisonSegment(
+                id=f"qa_{uuid.uuid4().hex[:8]}",
+                anchor_measure=anchor_measure,
+                trigger_sec=chord.start_sec if chord else 0.0,
+                question=question,
+                explanation=explanation,
+                original=QAComparisonOption(
+                    label=f"Original (A): {orig_symbol}",
+                    chord_symbol=orig_symbol,
+                    pitch_classes=chord.pitch_classes if chord and chord.pitch_classes else orig_pcs,
+                ),
+                alternative=QAComparisonOption(
+                    label=f"Alternative (B): {alt_symbol}",
+                    chord_symbol=alt_symbol,
+                    pitch_classes=alt_pcs,
+                ),
+            )
+            qa = synthesize_qa_comparison_audio(ir, qa, ws.qa_audio_dir)
+            draft.qa_comparisons.append(qa)
+            ws.save_storyboard(draft)
+            return {"saved": True, "project_id": project_id, "qa_comparison": qa.model_dump()}
 
         raise ValueError(f"Unknown MCP tool: {name}")
 

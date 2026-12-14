@@ -15,7 +15,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Save,
   Sliders,
   Sparkles,
   Upload,
@@ -24,6 +23,7 @@ import {
 
 import EssayReader from "@/components/EssayReader";
 import SheetMusicViewer from "@/components/SheetMusicViewer";
+import { VideoStudio } from "@/components/VideoStudio";
 import { api } from "@/lib/api";
 import type {
   GenreProfileInfo,
@@ -33,26 +33,10 @@ import type {
   NotationFormat,
   ProjectRecord,
   StoryboardDraft,
-  VisualFocusMode,
+  VideoRenderStatus,
 } from "@/lib/types";
 
 type StudioTab = "sheet" | "essay" | "video";
-
-const VISUAL_FOCUS_LABELS: Record<VisualFocusMode, string> = {
-  melody_contour: "Melody Contour Ribbon",
-  chord_voicing: "Chord Keyboard / Fretboard",
-  rhythm_tempo: "Groove & Tempo Wheel",
-  vocal_performance: "Vocal Pitch & Vibrato",
-  instrument_spotlight: "Instrument Spotlight",
-};
-
-const NOTATION_LABELS: Record<NotationFormat, string> = {
-  western: "Western Staff",
-  jianpu: "Jianpu (简谱)",
-  guitar_tab: "Guitar TAB",
-  dual_western_jianpu: "Dual: Western + Jianpu",
-  dual_western_tab: "Dual: Western + Guitar TAB",
-};
 
 const PIPELINE_STAGES = [
   { id: "mir", label: "Local MIR & Stems" },
@@ -79,6 +63,7 @@ export default function StudioApp() {
   const [analysis, setAnalysis] = useState<MusicalIR | null>(null);
   const [essay, setEssay] = useState<HydratedEssay | null>(null);
   const [draft, setDraft] = useState<StoryboardDraft | null>(null);
+  const [videoRenderStatus, setVideoRenderStatus] = useState<VideoRenderStatus | null>(null);
   const [liveMessage, setLiveMessage] = useState<string>("");
 
   // Synced audio playback state
@@ -95,7 +80,6 @@ export default function StudioApp() {
   const [uploadMode, setUploadMode] = useState<"audio" | "bundle">("audio");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [showRawJson, setShowRawJson] = useState<boolean>(false);
 
   // Upload form
   const [titleInput, setTitleInput] = useState("");
@@ -110,11 +94,6 @@ export default function StudioApp() {
   const [overrideBpm, setOverrideBpm] = useState("118");
   const [overrideChordId, setOverrideChordId] = useState("");
   const [overrideChordSymbol, setOverrideChordSymbol] = useState("");
-
-  // Draft Q&A form
-  const [qaMeasure, setQaMeasure] = useState("4");
-  const [qaQuestion, setQaQuestion] = useState("");
-  const [qaAltChord, setQaAltChord] = useState("");
 
   const refreshProjects = useCallback(async () => {
     const list = await api.projects();
@@ -218,6 +197,7 @@ export default function StudioApp() {
     setAnalysis(null);
     setEssay(null);
     setDraft(null);
+    setVideoRenderStatus(null);
     setLiveMessage("");
   }, []);
 
@@ -231,6 +211,24 @@ export default function StudioApp() {
       try {
         await loadProjectArtifacts(activeProjectId);
         unsubscribe = api.subscribeEvents(activeProjectId, (evt) => {
+          if (evt.event === "video_render") {
+            setVideoRenderStatus((prev) => ({
+              status: (evt.status as VideoRenderStatus["status"]) ?? prev?.status ?? "rendering",
+              resolution:
+                (evt.resolution as VideoRenderStatus["resolution"]) ??
+                prev?.resolution ??
+                "3840x2160",
+              fps: prev?.fps ?? 30,
+              encoder: evt.encoder ?? prev?.encoder ?? "libx264",
+              engine: prev?.engine ?? "remotion_cli",
+              progress: evt.progress ?? prev?.progress ?? 0,
+              message: evt.message ?? prev?.message ?? "Rendering…",
+              output_filename: evt.output_filename ?? prev?.output_filename ?? null,
+              file_size_bytes: evt.file_size_bytes ?? prev?.file_size_bytes ?? null,
+              error: evt.error ?? null,
+            }));
+            return;
+          }
           if (evt.message) setLiveMessage(evt.message);
           setActiveProject((prev) =>
             prev
@@ -311,43 +309,6 @@ export default function StudioApp() {
       setSheetRefreshNonce((n) => n + 1);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to apply overrides");
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleSaveDraft = async () => {
-    if (!activeProjectId || !draft) return;
-    setBusyAction("save_draft");
-    setErrorBanner(null);
-    try {
-      const saved = await api.saveVideoDraft(activeProjectId, draft);
-      setDraft(saved);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to save draft");
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleAskQA = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeProjectId || !qaQuestion.trim()) return;
-    setBusyAction("qa");
-    setErrorBanner(null);
-    try {
-      const qa = await api.askDraftQA(activeProjectId, {
-        anchor_measure: Math.max(1, Number(qaMeasure) || 1),
-        question: qaQuestion.trim(),
-        alternative_chord: qaAltChord.trim() || undefined,
-      });
-      setDraft((prev) =>
-        prev ? { ...prev, qa_comparisons: [...prev.qa_comparisons, qa] } : prev
-      );
-      setQaQuestion("");
-      setQaAltChord("");
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to generate Q&A comparison");
     } finally {
       setBusyAction(null);
     }
@@ -1063,271 +1024,17 @@ export default function StudioApp() {
               )}
 
               {/* TAB 3: HUMAN-READABLE 4K VIDEO DRAFT, TIMELINE & Q&A STUDIO */}
-              {activeTab === "video" && draft && (
-                <div className="space-y-5">
-                  {/* Video Settings Bar */}
-                  <div className="studio-card p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-center gap-4">
-                      <div>
-                        <label
-                          htmlFor="select-video-res"
-                          className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
-                        >
-                          Export Resolution
-                        </label>
-                        <select
-                          id="select-video-res"
-                          value={draft.video_config.resolution}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              video_config: {
-                                ...draft.video_config,
-                                resolution: e.target.value as "3840x2160" | "1920x1080",
-                              },
-                            })
-                          }
-                          className="studio-input px-3 py-1.5 text-xs font-mono"
-                        >
-                          <option value="3840x2160">4K UHD (3840×2160 · Default)</option>
-                          <option value="1920x1080">1080p HD (Fast Laptop Export)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="select-video-theme"
-                          className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
-                        >
-                          Visual Theme
-                        </label>
-                        <select
-                          id="select-video-theme"
-                          value={draft.video_config.theme}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              video_config: {
-                                ...draft.video_config,
-                                theme: e.target.value as
-                                  | "warm_studio"
-                                  | "midnight_studio"
-                                  | "concert_ivory",
-                              },
-                            })
-                          }
-                          className="studio-input px-3 py-1.5 text-xs"
-                        >
-                          <option value="warm_studio">Warm Acoustic Studio</option>
-                          <option value="midnight_studio">Midnight Studio</option>
-                          <option value="concert_ivory">Concert Ivory</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowRawJson((v) => !v)}
-                        className="studio-btn-secondary px-3 py-1.5 text-xs cursor-pointer"
-                      >
-                        {showRawJson ? "Hide JSON" : "Developer JSON"}
-                      </button>
-                      <button
-                        id="btn-save-draft"
-                        type="button"
-                        onClick={handleSaveDraft}
-                        disabled={busyAction === "save_draft"}
-                        className="studio-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        {busyAction === "save_draft" ? "Saving…" : "Save Visual Draft"}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Human-Readable Scene Cards & Focus Visualizers */}
-                  <div className="studio-card p-5 space-y-4">
-                    <div>
-                      <h3 className="text-lg font-semibold">
-                        Visual Storyboard &amp; Dynamic Focus Timeline
-                      </h3>
-                      <p className="text-xs text-[var(--ink-muted)]">
-                        Choose what each section highlights in the 4K play-through video—melody ribbon, chord keyboard/fretboard, groove wheel, vocal pitch/vibrato, or featured instrument.
-                      </p>
-                    </div>
-
-                    <div className="space-y-3">
-                      {draft.scenes.map((scene, idx) => (
-                        <div
-                          key={scene.id}
-                          className="studio-surface p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
-                        >
-                          <div className="md:col-span-4">
-                            <div className="font-semibold text-sm">{scene.title}</div>
-                            <div className="text-xs font-mono text-[var(--ink-muted)]">
-                              m.{scene.start_measure}–{scene.end_measure} ·{" "}
-                              {scene.start_sec.toFixed(1)}s–{scene.end_sec.toFixed(1)}s
-                            </div>
-                            {scene.progression_label && (
-                              <div className="mt-1 text-xs text-[var(--accent)]">
-                                {scene.progression_label}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="md:col-span-4">
-                            <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                              Dynamic Focus Visualizer
-                            </label>
-                            <select
-                              value={scene.visual_focus}
-                              onChange={(e) => {
-                                const updated = [...draft.scenes];
-                                updated[idx] = {
-                                  ...scene,
-                                  visual_focus: e.target.value as VisualFocusMode,
-                                };
-                                setDraft({ ...draft, scenes: updated });
-                              }}
-                              className="studio-input w-full px-2.5 py-1.5 text-xs"
-                            >
-                              {Object.entries(VISUAL_FOCUS_LABELS).map(([k, label]) => (
-                                <option key={k} value={k}>
-                                  {label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="md:col-span-4">
-                            <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                              Sheet Music View
-                            </label>
-                            <select
-                              value={scene.notation_mode}
-                              onChange={(e) => {
-                                const updated = [...draft.scenes];
-                                updated[idx] = {
-                                  ...scene,
-                                  notation_mode: e.target.value as NotationFormat,
-                                };
-                                setDraft({ ...draft, scenes: updated });
-                              }}
-                              className="studio-input w-full px-2.5 py-1.5 text-xs"
-                            >
-                              {Object.entries(NOTATION_LABELS).map(([k, label]) => (
-                                <option key={k} value={k}>
-                                  {label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Interactive Draft Q&A ("What-If" A/B Comparison Inserts) */}
-                  <div className="studio-card p-5 space-y-4">
-                    <div>
-                      <h3 className="text-lg font-semibold">
-                        Draft Q&amp;A — &ldquo;What-If&rdquo; Audio-Visual Comparisons
-                      </h3>
-                      <p className="text-xs text-[var(--ink-muted)]">
-                        Ask why a specific chord or progression choice works—the video pauses at that measure, compares Original (A) vs. Alternative (B) side-by-side with synthesized audio, then resumes.
-                      </p>
-                    </div>
-
-                    <form onSubmit={handleAskQA} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                      <div className="sm:col-span-2">
-                        <label htmlFor="qa-measure" className="block text-xs font-medium mb-1">
-                          Measure
-                        </label>
-                        <input
-                          id="qa-measure"
-                          type="number"
-                          min={1}
-                          value={qaMeasure}
-                          onChange={(e) => setQaMeasure(e.target.value)}
-                          className="studio-input w-full px-3 py-1.5 text-sm font-mono"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label htmlFor="qa-alt-chord" className="block text-xs font-medium mb-1">
-                          Compare vs. Chord
-                        </label>
-                        <input
-                          id="qa-alt-chord"
-                          value={qaAltChord}
-                          onChange={(e) => setQaAltChord(e.target.value)}
-                          placeholder="e.g., F7 or C"
-                          className="studio-input w-full px-3 py-1.5 text-sm font-mono"
-                        />
-                      </div>
-                      <div className="sm:col-span-5">
-                        <label htmlFor="qa-question" className="block text-xs font-medium mb-1">
-                          Your Question
-                        </label>
-                        <input
-                          id="qa-question"
-                          value={qaQuestion}
-                          onChange={(e) => setQaQuestion(e.target.value)}
-                          placeholder="Why use this chord instead of the diatonic option?"
-                          className="studio-input w-full px-3 py-1.5 text-sm"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <button
-                          id="btn-ask-qa"
-                          type="submit"
-                          disabled={!qaQuestion.trim() || busyAction === "qa"}
-                          className="studio-btn-primary w-full px-3 py-2 text-xs cursor-pointer"
-                        >
-                          {busyAction === "qa" ? "Adding…" : "Add Insert"}
-                        </button>
-                      </div>
-                    </form>
-
-                    {draft.qa_comparisons.length > 0 && (
-                      <div className="space-y-3 pt-2">
-                        {draft.qa_comparisons.map((qa) => (
-                          <div
-                            key={qa.id}
-                            className="rounded-xl border border-[var(--border)] bg-[var(--surface-warm)] p-4 space-y-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-mono font-semibold text-[var(--accent)]">
-                                Pause &amp; Compare @ m.{qa.anchor_measure} ({qa.trigger_sec.toFixed(1)}s)
-                              </span>
-                              <span className="font-mono text-[var(--ink-muted)]">
-                                +{qa.duration_sec}s insert
-                              </span>
-                            </div>
-                            <p className="text-sm font-semibold">{qa.question}</p>
-                            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                              {qa.explanation}
-                            </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-                              <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2">
-                                {qa.original.label}
-                              </div>
-                              <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2">
-                                {qa.alternative.label}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {showRawJson && (
-                    <pre className="studio-card p-4 text-xs font-mono overflow-x-auto max-h-80">
-                      {JSON.stringify(draft, null, 2)}
-                    </pre>
-                  )}
-                </div>
+              {activeTab === "video" && draft && analysis && (
+                <VideoStudio
+                  projectId={activeProject.id}
+                  hasAudio={Boolean(activeProject.audio_filename)}
+                  analysis={analysis}
+                  draft={draft}
+                  renderStatus={videoRenderStatus}
+                  onDraftChange={setDraft}
+                  onRenderStatusChange={setVideoRenderStatus}
+                  onError={setErrorBanner}
+                />
               )}
             </>
           )}

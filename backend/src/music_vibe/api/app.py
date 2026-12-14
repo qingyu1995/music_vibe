@@ -47,9 +47,18 @@ from music_vibe.notation import (
     render_sheet_music,
 )
 from music_vibe.profiles import default_profile_registry
-from music_vibe.storyboard.schema import QAComparisonSegment, StoryboardDraft
+from music_vibe.storyboard import (
+    QAComparisonSegment,
+    StoryboardDraft,
+    StoryboardValidationReport,
+    VideoRenderStatus,
+    build_initial_storyboard,
+    validate_storyboard,
+)
+from music_vibe.synth import synthesize_qa_comparison_audio
 from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry
 from music_vibe.theory.ir import NotationFormat
+from music_vibe.video import VideoRenderRunner, detect_best_h264_encoder
 
 
 class AnalyzeRequest(BaseModel):
@@ -69,6 +78,15 @@ class DraftQARequest(BaseModel):
     alternative_chord: str | None = None
 
 
+class AutoStoryboardRequest(BaseModel):
+    reset_qa: bool = False
+
+
+class VideoRenderRequest(BaseModel):
+    resolution: str | None = None
+    fps: int | None = None
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
     cfg.ensure_dirs()
@@ -82,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         transcription_backend=cfg.transcription_backend,
         muscriptor_model_size=cfg.muscriptor_model_size,
     )
+    video_renderer = VideoRenderRunner(api_base_url=f"http://{cfg.host}:{cfg.port}")
     orchestrator = PipelineOrchestrator(
         db=db,
         projects_dir=cfg.projects_dir,
@@ -89,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         llm_provider=llm_provider,
         mir_runner=mir_runner,
         vocal_critic=vocal_critic,
+        video_renderer=video_renderer,
     )
 
     @asynccontextmanager
@@ -105,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="Laptop-first automatic music theory & vocal performance analysis backend.",
         lifespan=lifespan,
     )
+    app.state.orchestrator = orchestrator
 
     app.add_middleware(
         CORSMiddleware,
@@ -469,6 +490,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Video draft not ready yet")
         return draft
 
+    @app.get("/api/projects/{project_id}/video/draft/validation", response_model=StoryboardValidationReport)
+    async def get_video_draft_validation(project_id: str) -> StoryboardValidationReport:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        draft = ws.load_storyboard()
+        if ir is None or draft is None:
+            raise HTTPException(status_code=404, detail="Analysis and video draft must exist first")
+        return validate_storyboard(draft, ir)
+
+    @app.post("/api/projects/{project_id}/video/draft/auto", response_model=StoryboardDraft)
+    async def regenerate_video_draft(
+        project_id: str,
+        req: AutoStoryboardRequest | None = None,
+    ) -> StoryboardDraft:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        if ir is None:
+            raise HTTPException(status_code=400, detail="Run analysis before building video storyboard")
+        existing = ws.load_storyboard()
+        profile = default_profile_registry.get(record.genre_profile)
+        fresh = build_initial_storyboard(ir, profile)
+        if existing is not None:
+            fresh.video_config = existing.video_config
+            if not (req and req.reset_qa):
+                fresh.qa_comparisons = existing.qa_comparisons
+        ws.save_storyboard(fresh)
+        return fresh
+
     @app.put("/api/projects/{project_id}/video/draft", response_model=StoryboardDraft)
     async def save_video_draft(project_id: str, draft: StoryboardDraft) -> StoryboardDraft:
         if db.get_project(project_id) is None:
@@ -495,9 +549,85 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             question=req.question,
             alternative_chord=req.alternative_chord,
         )
+        qa_segment = synthesize_qa_comparison_audio(ir, qa_segment, ws.qa_audio_dir)
         draft.qa_comparisons.append(qa_segment)
         ws.save_storyboard(draft)
         return qa_segment
+
+    @app.delete("/api/projects/{project_id}/video/draft/qa/{qa_id}", response_model=StoryboardDraft)
+    async def delete_draft_qa(project_id: str, qa_id: str) -> StoryboardDraft:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        draft = ws.load_storyboard()
+        if draft is None:
+            raise HTTPException(status_code=404, detail="Video draft not found")
+        draft.qa_comparisons = [q for q in draft.qa_comparisons if q.id != qa_id]
+        ws.save_storyboard(draft)
+        for variant in ("a", "b"):
+            clip = ws.qa_audio_path(qa_id, variant)
+            if clip is not None:
+                clip.unlink(missing_ok=True)
+        return draft
+
+    @app.get("/api/projects/{project_id}/video/qa-audio/{qa_id}/{variant}")
+    async def get_qa_audio(project_id: str, qa_id: str, variant: str) -> FileResponse:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        clip = ws.qa_audio_path(qa_id, variant)
+        if clip is None:
+            raise HTTPException(status_code=404, detail="Q&A comparison audio clip not found")
+        return FileResponse(path=clip, media_type="audio/wav", filename=clip.name)
+
+    @app.post("/api/projects/{project_id}/video/render", response_model=VideoRenderStatus)
+    async def trigger_video_render(
+        project_id: str,
+        req: VideoRenderRequest | None = None,
+    ) -> VideoRenderStatus:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        draft = ws.load_storyboard()
+        if draft is None or ws.load_analysis() is None:
+            raise HTTPException(status_code=400, detail="Analysis and video draft must exist before rendering")
+        if req is not None:
+            if req.resolution in ("3840x2160", "1920x1080"):
+                draft.video_config.resolution = req.resolution  # type: ignore[assignment]
+            if req.fps in (30, 60):
+                draft.video_config.fps = req.fps  # type: ignore[assignment]
+            ws.save_storyboard(draft)
+        return await orchestrator.enqueue_video_render(project_id)
+
+    @app.get("/api/projects/{project_id}/video/render/status", response_model=VideoRenderStatus)
+    async def get_video_render_status(project_id: str) -> VideoRenderStatus:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        saved = ws.load_render_status()
+        if saved is not None:
+            return VideoRenderStatus.model_validate(saved)
+        draft = ws.load_storyboard()
+        _, encoder = detect_best_h264_encoder()
+        return VideoRenderStatus(
+            status="idle",
+            resolution=draft.video_config.resolution if draft else "3840x2160",
+            fps=draft.video_config.fps if draft else 30,
+            encoder=encoder,
+            message="Draft ready — approve to render MP4",
+        )
+
+    @app.get("/api/projects/{project_id}/video/download")
+    async def download_rendered_video(project_id: str) -> FileResponse:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        mp4_path = ws.video_output_path()
+        if not mp4_path.exists():
+            raise HTTPException(status_code=404, detail="Rendered MP4 not found. Trigger video render first.")
+        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+        return FileResponse(path=mp4_path, media_type="video/mp4", filename=f"{slug}_analysis_4k.mp4")
 
     return app
 

@@ -188,8 +188,18 @@ export interface QAComparisonSegment {
   trigger_sec: number;
   question: string;
   explanation: string;
-  original: { label: string; chord_symbol: string; pitch_classes: string[] };
-  alternative: { label: string; chord_symbol: string; pitch_classes: string[] };
+  original: {
+    label: string;
+    chord_symbol: string;
+    pitch_classes: string[];
+    audio_clip_path?: string | null;
+  };
+  alternative: {
+    label: string;
+    chord_symbol: string;
+    pitch_classes: string[];
+    audio_clip_path?: string | null;
+  };
   duration_sec: number;
 }
 
@@ -208,6 +218,31 @@ export interface StoryboardDraft {
   scenes: SceneSegment[];
   callouts: CalloutItem[];
   qa_comparisons: QAComparisonSegment[];
+}
+
+export interface StoryboardValidationReport {
+  valid: boolean;
+  scene_count: number;
+  callout_count: number;
+  qa_insert_count: number;
+  base_duration_sec: number;
+  effective_duration_sec: number;
+  warnings: string[];
+}
+
+export interface VideoRenderStatus {
+  status: "idle" | "queued" | "rendering" | "completed" | "failed";
+  job_id?: string | null;
+  resolution: "3840x2160" | "1920x1080";
+  fps: 30 | 60;
+  encoder: string;
+  engine: string;
+  progress: number;
+  message: string;
+  output_filename?: string | null;
+  file_size_bytes?: number | null;
+  duration_sec?: number | null;
+  error?: string | null;
 }
 
 export interface MeasureBox {
