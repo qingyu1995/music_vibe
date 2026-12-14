@@ -70,12 +70,25 @@ def _build_template(root_pc: int, spec: ChordQualitySpec) -> np.ndarray:
     return vec / max(norm, 1e-8)
 
 
-def estimate_global_key_from_chroma(chroma: np.ndarray, *, prefer_flats: bool = False) -> KeyInfo:
-    """Estimate global key and mode via Krumhansl-Schmuckler pitch-class correlation."""
+def estimate_global_key_from_chroma(
+    chroma: np.ndarray,
+    *,
+    bass_chroma: np.ndarray | None = None,
+    prefer_flats: bool = False,
+) -> KeyInfo:
+    """Estimate global key and mode via bass-aware Krumhansl-Schmuckler correlation."""
     if chroma.size == 0 or float(np.sum(chroma)) < 1e-6:
         return KeyInfo(tonic="Bb" if prefer_flats else "C", mode="major")
 
-    pc_dist = np.mean(chroma, axis=1)
+    harm_dist = np.mean(chroma, axis=1)
+    harm_dist = harm_dist / max(float(np.linalg.norm(harm_dist)), 1e-8)
+    if bass_chroma is not None and bass_chroma.size > 0 and float(np.sum(bass_chroma)) > 1e-6:
+        bass_dist = np.mean(bass_chroma, axis=1)
+        bass_dist = bass_dist / max(float(np.linalg.norm(bass_dist)), 1e-8)
+        pc_dist = 0.68 * harm_dist + 0.32 * bass_dist
+    else:
+        pc_dist = harm_dist
+
     best_score = -1e9
     best_pc = 0
     best_mode = "major"
@@ -93,6 +106,72 @@ def estimate_global_key_from_chroma(chroma: np.ndarray, *, prefer_flats: bool = 
     use_flats = prefer_flats or best_pc in {1, 3, 5, 8, 10}
     tonic = _spell_pc(best_pc, use_flats)
     return KeyInfo(tonic=tonic, mode=best_mode)
+
+
+def _refine_key_with_cadences(
+    key_info: KeyInfo,
+    chords: list[ChordEvent],
+    pc_dist: np.ndarray,
+    *,
+    prefer_flats: bool,
+) -> KeyInfo:
+    """Break close KS key ties using cadential resolutions (V->I, ii-V-I, and V7/V13 anchors)."""
+    if len(chords) < 3:
+        return key_info
+
+    from music_vibe.theory.music_utils import TONIC_TO_PC
+
+    dom_or_maj = {"maj", "dom7", "dom13", "dom7#11", "dom7alt", "maj_add9"}
+    strict_dom = {"dom7", "dom13", "dom7#11", "dom7alt"}
+    maj_tonic = {"maj", "maj7", "maj9", "maj_add9"}
+    min_tonic = {"min", "min7", "min9"}
+
+    candidates: list[tuple[float, int, str]] = []
+    chord_pcs = [TONIC_TO_PC.get(c.root, -1) for c in chords]
+    for root in range(12):
+        for mode, prof in (("major", KS_MAJOR), ("minor", KS_MINOR)):
+            corr = float(np.corrcoef(pc_dist, np.roll(prof, root))[0, 1])
+            if np.isnan(corr):
+                continue
+            cadence_bonus = 0.0
+            for idx, c in enumerate(chords):
+                # Dominant 7th/13th chord on scale degree 5 strongly anchors the tonic key
+                if (chord_pcs[idx] - root) % 12 == 7 and c.quality in strict_dom:
+                    cadence_bonus += 0.08 if mode == "major" else 0.04
+
+                if chord_pcs[idx] != root:
+                    continue
+                is_tonic_qual = (c.quality in maj_tonic) if mode == "major" else (c.quality in min_tonic)
+                if not is_tonic_qual:
+                    continue
+
+                cadence_bonus += 0.025
+                # Authentic V -> I requires a MAJOR or DOMINANT V chord (never minor v)
+                if (
+                    idx > 0
+                    and (chord_pcs[idx - 1] - root) % 12 == 7
+                    and chords[idx - 1].quality in dom_or_maj
+                ):
+                    cadence_bonus += 0.11
+                    # Full ii -> V -> I turnaround
+                    if (
+                        idx > 1
+                        and (chord_pcs[idx - 2] - root) % 12 == 2
+                        and chords[idx - 2].quality in min_tonic
+                    ):
+                        cadence_bonus += 0.09
+                # Neo-Soul / Pop stepwise descent landing on I (iii -> ii -> I)
+                if idx > 1 and (chord_pcs[idx - 2] - root) % 12 == 4 and (chord_pcs[idx - 1] - root) % 12 == 2:
+                    cadence_bonus += 0.12
+
+            candidates.append((corr + min(cadence_bonus, 0.38), root, mode))
+
+    if not candidates:
+        return key_info
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    _, best_pc, best_mode = candidates[0]
+    use_flats = prefer_flats or best_pc in {1, 3, 5, 8, 10}
+    return KeyInfo(tonic=_spell_pc(best_pc, use_flats), mode=best_mode)
 
 
 def _score_candidate(
@@ -121,10 +200,10 @@ def _score_candidate(
     outside_energy = sum(float(rel_chroma[p]) for p in range(12) if p not in chord_pcs and rel_chroma[p] > 0.30)
     outside_penalty = 0.045 * outside_energy
 
-    # Bass root confirmation
+    # Strong bass root confirmation disambiguates extended chords (e.g., Cm7 vs Eb, Abmaj9 vs Cm7)
     bass_max = float(np.max(bass_chroma)) + 1e-8
     bass_rel = bass_chroma / bass_max
-    bass_bonus = 0.12 * float(bass_rel[root_pc]) if bass_max > 1e-4 else 0.0
+    bass_bonus = 0.26 * float(bass_rel[root_pc]) if bass_max > 1e-4 else 0.0
 
     return sim + color_bonus + bass_bonus - outside_penalty
 
@@ -154,8 +233,11 @@ def recognize_chords_and_key(
         n_octaves=3,
     )
 
-    key_info = estimate_global_key_from_chroma(chroma_harm, prefer_flats=(profile.id == "jazz"))
-    use_flats = key_info.tonic in FLAT_KEY_TONICS or key_info.label in FLAT_KEY_TONICS or profile.id == "jazz"
+    prefer_flats = profile.id in {"jazz", "rnb_neosoul"}
+    key_info = estimate_global_key_from_chroma(
+        chroma_harm, bass_chroma=chroma_bass, prefer_flats=prefer_flats
+    )
+    use_flats = key_info.tonic in FLAT_KEY_TONICS or key_info.label in FLAT_KEY_TONICS or prefer_flats
 
     qualities = JAZZ_QUALITIES if profile.chord_vocabulary == "jazz_full" else POP_QUALITIES
     candidates: list[tuple[int, ChordQualitySpec, np.ndarray]] = [
@@ -238,5 +320,14 @@ def recognize_chords_and_key(
                 key_context=key_info.label,
             )
         )
+
+    harm_dist = np.mean(chroma_harm, axis=1)
+    harm_dist = harm_dist / max(float(np.linalg.norm(harm_dist)), 1e-8)
+    bass_dist = np.mean(chroma_bass, axis=1) if chroma_bass.size > 0 else np.zeros(12)
+    bass_norm = float(np.linalg.norm(bass_dist))
+    pc_dist = (0.68 * harm_dist + 0.32 * (bass_dist / bass_norm)) if bass_norm > 1e-8 else harm_dist
+    key_info = _refine_key_with_cadences(key_info, chords, pc_dist, prefer_flats=prefer_flats)
+    for ch in chords:
+        ch.key_context = key_info.label
 
     return key_info, chords

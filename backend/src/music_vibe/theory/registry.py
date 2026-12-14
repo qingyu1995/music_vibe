@@ -147,6 +147,7 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
         KeyModePass,
         MelodicContourPass,
         ModalInterchangePass,
+        NeoSoulVoicingPass,
         ProgressionPatternPass,
     )
 
@@ -155,6 +156,7 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
     registry.register(FunctionalHarmonyPass())
     registry.register(ModalInterchangePass())
     registry.register(JazzHarmonyPass())
+    registry.register(NeoSoulVoicingPass())
     registry.register(ProgressionPatternPass())
     registry.register(MelodicContourPass())
     registry.register(VocalPerformancePass())

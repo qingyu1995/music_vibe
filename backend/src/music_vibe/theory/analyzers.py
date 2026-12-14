@@ -590,3 +590,78 @@ class MelodicContourPass:
             )
             return PassResult(pass_id=self.id, findings_added=1)
         return PassResult(pass_id=self.id, findings_added=0)
+
+
+class NeoSoulVoicingPass:
+    """Detects Neo-Soul / R&B extended 9th/13th voicings, stepwise descents, and gospel passing dominants."""
+
+    id = "neosoul_voicing"
+    depends_on: tuple[str, ...] = ("functional_harmony",)
+
+    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
+        return len(ir.harmony) >= 2
+
+    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
+        added = 0
+        chords = ir.harmony
+
+        # 1. Lush extended color-chord density (maj9, min9, dom13, maj7, min7)
+        extended = [
+            c
+            for c in chords
+            if c.quality in {"maj9", "min9", "dom13", "maj7", "min7", "dom7#11"}
+            or any(tok in c.symbol for tok in ("9", "11", "13", "maj7", "m7"))
+        ]
+        if len(extended) >= 2:
+            pct = round(100.0 * len(extended) / max(len(chords), 1))
+            sample_syms = ", ".join(dict.fromkeys(c.symbol for c in extended[:4]))
+            ir.theory_findings.append(
+                TheoryFinding(
+                    id="find_neosoul_extensions",
+                    category="harmony",
+                    type="neosoul_extended_color",
+                    importance=0.88,
+                    measure_range=(extended[0].measure, extended[-1].measure),
+                    time_range=(extended[0].start_sec, extended[-1].end_sec),
+                    recommended_visual_focus="chord_voicing",
+                    summary=(
+                        f"Lush Neo-Soul harmonic palette ({pct}% extended voicings including {sample_syms}) "
+                        f"anchors smooth inner-voice leading."
+                    ),
+                    evidence={
+                        "extended_ratio_pct": pct,
+                        "sample_chords": [c.symbol for c in extended[:4]],
+                    },
+                )
+            )
+            added += 1
+
+        # 2. Stepwise Neo-Soul descent (e.g., IVmaj7 -> iii7 -> ii7 -> Imaj7 or V -> IV -> iii -> ii)
+        for i in range(len(chords) - 2):
+            c1, c2, c3 = chords[i], chords[i + 1], chords[i + 2]
+            r1 = TONIC_TO_PC.get(c1.root, 0)
+            r2 = TONIC_TO_PC.get(c2.root, 0)
+            r3 = TONIC_TO_PC.get(c3.root, 0)
+            step1 = (r1 - r2) % 12
+            step2 = (r2 - r3) % 12
+            if step1 in {1, 2} and step2 in {1, 2}:
+                ir.theory_findings.append(
+                    TheoryFinding(
+                        id=f"find_neosoul_walkdown_{c1.measure}",
+                        category="harmony",
+                        type="neosoul_stepwise_walkdown",
+                        importance=0.91,
+                        measure_range=(c1.measure, c3.measure),
+                        time_range=(c1.start_sec, c3.end_sec),
+                        recommended_visual_focus="chord_voicing",
+                        summary=(
+                            f"Signature Neo-Soul stepwise walk-down: {c1.symbol} → {c2.symbol} → {c3.symbol} "
+                            f"glides smoothly through parallel seventh/ninth voicings."
+                        ),
+                        evidence={"chords": [c1.symbol, c2.symbol, c3.symbol]},
+                    )
+                )
+                added += 1
+                break
+
+        return PassResult(pass_id=self.id, findings_added=added)

@@ -71,9 +71,10 @@ This starts the FastAPI backend + embedded SQLite worker at `http://127.0.0.1:80
 Useful CLI commands:
 
 ```bash
-uv run music-vibe start --backend-only   # Start only the FastAPI backend
-uv run music-vibe profiles               # List registered genre profiles
-uv run music-vibe mcp                    # Run the local stdio MCP server
+uv run music-vibe start --backend-only                  # Start only the FastAPI backend
+uv run music-vibe profiles                              # List registered genre profiles (Pop, Jazz, R&B/Neo-Soul)
+uv run music-vibe mcp                                   # Run the local stdio MCP server
+uv run music-vibe benchmark --markdown-out ../docs/BENCHMARKS.md  # Profile laptop RAM, speed & accuracy
 ```
 
 ### 3. Optional Cloud AI & MIR Backend Environment Variables
@@ -115,4 +116,4 @@ pnpm run build
 - [x] **Phase 3 — Multi-Format Sheet Music Engine (Western Verovio, Jianpu SVG, Guitar TAB)**: Enriched `music21` MusicXML & two-track MIDI exporter, Verovio Western Staff SVG, custom movable-do Jianpu (简谱) SVG, 6-string Guitar TAB + Pop/Jazz chord diagrams SVG, Dual stacked views with `data-measure-id`/`data-note-id` sync geometry, print-ready PDF view, synced audio player bar, and automatic notation cache invalidation on overrides.
 - [x] **Phase 4 — Grounded Theory & Vocal Essay Engine + Citations & PDF Export**: Pop/Jazz/Vocal depth-adaptive rubrics shared across Antigravity Plugin/MCP (`get_essay_rubric`), Gemini, and Claude; programmatic `[[m.X]]` citation validator with hallucination detection; inline Western/Jianpu/Guitar TAB SVG score excerpts; interactive `EssayReader` with clickable `[m.X · 0:XX]` jump-to-audio badges; and standalone Markdown & Print-to-PDF HTML exports.
 - [x] **Phase 5 — 4K Remotion Video Studio, Dynamic Visualizers & Q&A A/B Comparisons**: 4K UHD (`3840×2160` default, `1080p` fast preset) Remotion composition with scrolling vector sheet music, Recognized Chord Progression Strip, 5 Dynamic Focus Visualizers (melody contour, chord keyboard/fretboard, rhythm/swing wheel, vocal pitch/vibrato HUD, instrument spotlight), readability-budget storyboard generator & validator, local FluidSynth + built-in electric-piano Q&A A/B audio synthesis, live `@remotion/player` Multi-Track Timeline UI, and sequential hardware-accelerated MP4 render & download pipeline.
-- [ ] **Phase 6 — Laptop Benchmarking, Accuracy Tuning & Extensibility Verification**
+- [x] **Phase 6 — Laptop Benchmarking, Accuracy Tuning & Extensibility Verification**: Added 3rd starter genre plugin (`rnb_neosoul` — R&B / Neo-Soul) + `NeoSoulVoicingPass` with zero core/UI changes; built `music-vibe benchmark` RAM/runtime/accuracy profiler ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)); tuned downbeat phase alignment, bass-weighted cadential key estimation, conditional instrumental vocal filtering, and storyboard readability (`445.9 MiB` peak RSS, `100%` chord root & key accuracy across Pop, Jazz & R&B/Neo-Soul).

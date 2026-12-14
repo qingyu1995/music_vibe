@@ -28,6 +28,7 @@ def test_profile_registry_extensibility() -> None:
     reg = create_default_profile_registry()
     assert reg.has("modern_pop")
     assert reg.has("jazz")
+    assert reg.has("rnb_neosoul")
 
     pop = reg.get("modern_pop")
     assert pop.vocal_analysis_mode == "default_on"
@@ -38,23 +39,23 @@ def test_profile_registry_extensibility() -> None:
     assert jazz.swing_expected is True
     assert jazz.vocal_analysis_mode == "conditional"
 
-    # Verify registering a new genre profile works with zero core edits
-    rnb = GenreProfile(
-        id="rnb_neosoul",
-        display_name="R&B / Neo-Soul",
-        description="Extended 9th/11th voicings with vocal runs and pocket groove.",
-        stem_roles=("vocals", "keys", "bass", "drums"),
+    # Verify registering a brand-new genre profile works with zero core edits
+    chamber = GenreProfile(
+        id="classical_chamber",
+        display_name="Classical Chamber",
+        description="Triadic functional harmony and motivic voice-leading analysis.",
+        stem_roles=("piano", "strings"),
         quantize_grid=4,
-        swing_expected=True,
-        chord_vocabulary="jazz_full",
-        vocal_analysis_mode="default_on",
-        default_notation="dual_western_jianpu",
-        supported_notations=("western", "jianpu", "guitar_tab"),
-        analyzer_passes=("key_mode", "progression_pattern", "vocal_performance"),
-        default_visual_focus="vocal_performance",
+        swing_expected=False,
+        chord_vocabulary="classical_triads",
+        vocal_analysis_mode="off",
+        default_notation="western",
+        supported_notations=("western", "jianpu", "dual_western_jianpu"),
+        analyzer_passes=("key_mode", "functional_harmony", "melodic_contour"),
+        default_visual_focus="melody_contour",
     )
-    reg.register(rnb)
-    assert reg.get("rnb_neosoul").display_name == "R&B / Neo-Soul"
+    reg.register(chamber)
+    assert reg.get("classical_chamber").display_name == "Classical Chamber"
 
 
 def test_analyzer_dag_ordering_and_cycle_detection() -> None:
