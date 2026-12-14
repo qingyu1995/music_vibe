@@ -79,7 +79,9 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
 
   const activeChord: ChordEvent | null =
     analysis.harmony.find((c) => musicSec >= c.start_sec && musicSec < c.end_sec) ??
-    analysis.harmony[analysis.harmony.length - 1] ??
+    (analysis.harmony.length > 0 && musicSec < analysis.harmony[0].start_sec
+      ? analysis.harmony[0]
+      : analysis.harmony[analysis.harmony.length - 1]) ??
     null;
 
   const activeMeasure = activeChord?.measure ?? activeScene?.start_measure ?? 1;
