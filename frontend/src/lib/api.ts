@@ -8,6 +8,8 @@ import type {
   QAComparisonSegment,
   SheetMusicResult,
   StoryboardDraft,
+  StoryboardValidationReport,
+  VideoRenderStatus,
 } from "./types";
 
 export const API_BASE =
@@ -120,6 +122,16 @@ export const api = {
 
   videoDraft: (id: string) => apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft`),
 
+  videoDraftValidation: (id: string) =>
+    apiJson<StoryboardValidationReport>(`/api/projects/${id}/video/draft/validation`),
+
+  autoRebuildVideoDraft: (id: string, resetQa = false) =>
+    apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft/auto`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset_qa: resetQa }),
+    }),
+
   saveVideoDraft: (id: string, draft: StoryboardDraft) =>
     apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft`, {
       method: "PUT",
@@ -137,6 +149,29 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  deleteDraftQA: (id: string, qaId: string) =>
+    apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft/qa/${encodeURIComponent(qaId)}`, {
+      method: "DELETE",
+    }),
+
+  qaAudioUrl: (id: string, qaId: string, variant: "a" | "b") =>
+    `${API_BASE}/api/projects/${id}/video/qa-audio/${encodeURIComponent(qaId)}/${variant}`,
+
+  triggerVideoRender: (
+    id: string,
+    payload?: { resolution?: "3840x2160" | "1920x1080"; fps?: 30 | 60 }
+  ) =>
+    apiJson<VideoRenderStatus>(`/api/projects/${id}/video/render`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  videoRenderStatus: (id: string) =>
+    apiJson<VideoRenderStatus>(`/api/projects/${id}/video/render/status`),
+
+  videoDownloadUrl: (id: string) => `${API_BASE}/api/projects/${id}/video/download`,
+
   subscribeEvents: (
     id: string,
     onMessage: (evt: {
@@ -146,6 +181,11 @@ export const api = {
       progress?: number;
       message?: string;
       completed_stages?: string[];
+      resolution?: string;
+      encoder?: string;
+      output_filename?: string | null;
+      file_size_bytes?: number | null;
+      error?: string | null;
     }) => void
   ): (() => void) => {
     const source = new EventSource(`${API_BASE}/api/projects/${id}/events`);

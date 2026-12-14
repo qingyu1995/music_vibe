@@ -10,10 +10,13 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@remotion/cli": "^4.0.549",
+    "@remotion/player": "^4.0.549",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "remotion": "^4.0.549",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

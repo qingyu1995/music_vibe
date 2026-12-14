@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import logging
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from music_vibe.core.database import Database, ProjectRecord
 from music_vibe.core.events import EventBus
@@ -16,13 +19,14 @@ from music_vibe.llm.base import LLMProvider
 from music_vibe.llm.vocal_critic import LocalAcousticsVocalCritic, VocalCriticBackend
 from music_vibe.mir import LocalPythonMIRRunner, MIRRunner
 from music_vibe.profiles import GenreProfileRegistry, default_profile_registry
-from music_vibe.storyboard import StoryboardDraft, build_initial_storyboard
+from music_vibe.storyboard import StoryboardDraft, VideoRenderStatus, build_initial_storyboard
 from music_vibe.theory import (
     AnalyzerRegistry,
     MusicalIR,
     apply_overrides,
     default_analyzer_registry,
 )
+from music_vibe.video import VideoRenderRunner, detect_best_h264_encoder
 
 PIPELINE_STAGES: tuple[str, ...] = ("mir", "theory", "essay", "storyboard")
 
@@ -34,8 +38,17 @@ class AnalysisTask:
     force_stages: tuple[str, ...] = ()
 
 
+@dataclass
+class VideoRenderTask:
+    job_id: str
+    project_id: str
+
+
+WorkerTask = AnalysisTask | VideoRenderTask
+
+
 class PipelineOrchestrator:
-    """Runs stage-cached analysis sequentially so laptop peak RAM stays bounded."""
+    """Runs stage-cached analysis and 4K video renders sequentially so laptop peak RAM stays bounded."""
 
     def __init__(
         self,
@@ -46,6 +59,7 @@ class PipelineOrchestrator:
         llm_provider: LLMProvider,
         mir_runner: MIRRunner | None = None,
         vocal_critic: VocalCriticBackend | None = None,
+        video_renderer: VideoRenderRunner | None = None,
         profile_registry: GenreProfileRegistry = default_profile_registry,
         analyzer_registry: AnalyzerRegistry = default_analyzer_registry,
     ) -> None:
@@ -55,10 +69,11 @@ class PipelineOrchestrator:
         self.llm_provider = llm_provider
         self.mir_runner = mir_runner or LocalPythonMIRRunner()
         self.vocal_critic = vocal_critic or LocalAcousticsVocalCritic()
+        self.video_renderer = video_renderer or VideoRenderRunner()
         self.profile_registry = profile_registry
         self.analyzer_registry = analyzer_registry
 
-        self._queue: asyncio.Queue[AnalysisTask] = asyncio.Queue()
+        self._queue: asyncio.Queue[WorkerTask] = asyncio.Queue()
         self._worker_task: asyncio.Task[None] | None = None
 
     def workspace_for(self, project_id: str) -> ProjectWorkspace:
@@ -93,11 +108,48 @@ class PipelineOrchestrator:
         await self._queue.put(AnalysisTask(job_id=job_id, project_id=project_id, force_stages=tuple(force_stages)))
         return job_id
 
+    async def enqueue_video_render(self, project_id: str) -> VideoRenderStatus:
+        """Queue a sequential 4K/1080p MP4 render so it never overlaps with MIR."""
+        project = self.db.get_project(project_id)
+        if project is None:
+            raise KeyError(f"Project '{project_id}' not found")
+        ws = self.workspace_for(project_id)
+        draft = ws.load_storyboard()
+        if draft is None:
+            raise ValueError("Storyboard draft must exist before rendering video.")
+        job_id = f"render_{uuid.uuid4().hex[:10]}"
+        _, encoder = detect_best_h264_encoder()
+        status = VideoRenderStatus(
+            status="queued",
+            job_id=job_id,
+            resolution=draft.video_config.resolution,
+            fps=draft.video_config.fps,
+            encoder=encoder,
+            engine="remotion_cli",
+            progress=0.0,
+            message=f"Queued {draft.video_config.resolution} MP4 render",
+        )
+        ws.save_render_status(status)
+        self.db.create_job(job_id=job_id, project_id=project_id, job_type="render_video")
+        self.event_bus.publish(
+            project_id,
+            "video_render",
+            status.model_dump(),
+        )
+        await self._queue.put(VideoRenderTask(job_id=job_id, project_id=project_id))
+        return status
+
     async def _worker_loop(self) -> None:
         while True:
             task = await self._queue.get()
             try:
-                await self.run_analysis(task.project_id, job_id=task.job_id, force_stages=task.force_stages)
+                if isinstance(task, VideoRenderTask):
+                    await self.run_video_render(task.project_id, job_id=task.job_id)
+                else:
+                    await self.run_analysis(task.project_id, job_id=task.job_id, force_stages=task.force_stages)
+            except Exception as exc:  # noqa: BLE001
+                # Errors are persisted into DB/status and published via SSE inside run_* methods.
+                logger.warning("Background worker task %s failed: %s", task.job_id, exc)
             finally:
                 self._queue.task_done()
 
@@ -231,3 +283,70 @@ class PipelineOrchestrator:
         ir = self.workspace_for(project_id).load_analysis()
         assert ir is not None
         return ir
+
+    async def run_video_render(self, project_id: str, *, job_id: str | None = None) -> VideoRenderStatus:
+        """Execute a 4K/1080p MP4 render and stream live progress over SSE."""
+        project = self.db.get_project(project_id)
+        if project is None:
+            raise KeyError(f"Project '{project_id}' not found")
+        ws = self.workspace_for(project_id)
+        ir = ws.load_analysis()
+        draft = ws.load_storyboard()
+        if ir is None or draft is None:
+            raise ValueError("Analysis and storyboard draft must exist before rendering video.")
+
+        _, encoder = detect_best_h264_encoder()
+        resolution = draft.video_config.resolution
+        fps = draft.video_config.fps
+
+        def emit_progress(pct: float, message: str) -> None:
+            st = VideoRenderStatus(
+                status="rendering",
+                job_id=job_id,
+                resolution=resolution,
+                fps=fps,
+                encoder=encoder,
+                engine="remotion_cli",
+                progress=round(pct, 3),
+                message=message,
+            )
+            ws.save_render_status(st)
+            if job_id:
+                self.db.update_job(job_id, status="running", stage="video_render", progress=pct, message=message)
+            self.event_bus.publish(project_id, "video_render", st.model_dump())
+
+        emit_progress(0.05, f"Starting {resolution} @ {fps}fps video render")
+        try:
+            result = await asyncio.to_thread(
+                self.video_renderer.render,
+                project_id=project_id,
+                ir=ir,
+                draft=draft,
+                workspace=ws,
+                audio_filename=project.audio_filename,
+                progress_cb=emit_progress,
+            )
+            result.job_id = job_id
+            ws.save_render_status(result)
+            if job_id:
+                self.db.update_job(job_id, status="completed", stage="video_render", progress=1.0, message=result.message)
+            self.event_bus.publish(project_id, "video_render", result.model_dump())
+            gc.collect()
+            return result
+        except Exception as exc:
+            failed = VideoRenderStatus(
+                status="failed",
+                job_id=job_id,
+                resolution=resolution,
+                fps=fps,
+                encoder=encoder,
+                engine="remotion_cli",
+                progress=0.0,
+                message="Video render failed",
+                error=str(exc),
+            )
+            ws.save_render_status(failed)
+            if job_id:
+                self.db.update_job(job_id, status="failed", stage="video_render", message=str(exc))
+            self.event_bus.publish(project_id, "video_render", failed.model_dump())
+            raise

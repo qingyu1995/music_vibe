@@ -13,3 +13,4 @@ Use this skill when the user asks to analyze a track in their local Music Vibe w
 3. Draft a deeply grounded Markdown essay citing exact measures using `[[m.X]]` or `[[m.X-Y]]` tags, including **Vocal Performance Analysis** only when `vocal_analysis.present` is true.
 4. Persist the essay with `save_essay(project_id, markdown, depth)` and verify `validation.invalid_count == 0`.
 5. Build or refine the 4K `StoryboardDraft` (matching each scene's `visual_focus` to the most important musical element and keeping callouts concise and non-overlapping) and persist with `save_storyboard(project_id, storyboard)`.
+6. When the user asks a "what-if" question about a chord or progression at a specific measure, call `add_qa_comparison(project_id, anchor_measure, question, explanation, alternative_chord)` to insert a Pause-and-Compare segment with synthesized Original (A) vs. Alternative (B) audio clips.
