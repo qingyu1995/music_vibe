@@ -86,48 +86,14 @@ class GroundedTemplateProvider:
         depth: str = "intermediate",
         custom_focus: str | None = None,
     ) -> str:
-        prog_lines = "\n".join(
-            f"- **m.{p.measure_range[0]}–{p.measure_range[1]}**: *{p.label}* (`{' → '.join(p.roman_sequence)}`)"
-            for p in ir.progressions
-        ) or "- Harmony extracted across all measures."
+        from music_vibe.essay.rubrics import render_grounded_template_essay
 
-        section_lines = "\n".join(
-            f"- **{s.label}** (`m.{s.start_measure}–{s.end_measure}`, `{s.start_sec:.1f}s–{s.end_sec:.1f}s`) — Visual focus: `{s.recommended_visual_focus}`"
-            for s in ir.sections
-        )
-
-        vocal_block = ""
-        if ir.vocal_analysis.present:
-            vrange = ir.vocal_analysis.range
-            vsum = ir.vocal_analysis.overall_summary
-            event_lines = "\n".join(
-                f"- **m.{e.measure_range[0]}–{e.measure_range[1]}** (`{e.technique}`): {e.critique}"
-                for e in ir.vocal_analysis.events
-            )
-            vocal_block = (
-                "\n## 4. Vocal Performance Analysis\n"
-                f"- **Vocal Range**: {vrange.low}–{vrange.high} (tessitura {vrange.tessitura})\n"
-                f"- **Pitch Accuracy**: {int((vsum.pitch_accuracy_score if vsum else 0.0) * 100)}% | "
-                f"**Avg Vibrato**: {vsum.vibrato_avg_rate_hz if vsum else 0.0:.1f} Hz | "
-                f"**Dynamic Range**: {vsum.dynamic_range_db if vsum else 0.0:.1f} dB\n\n"
-                f"{event_lines}\n"
-            )
-
-        focus_note = f"\n> **Custom Focus**: {custom_focus}\n" if custom_focus else ""
-
-        return (
-            f"# {ir.metadata.title} — Music Theory Analysis\n\n"
-            f"*Profile: **{profile.display_name}** | Depth: **{depth}** | Generator: `{self.provider_name}`*\n"
-            f"{focus_note}\n"
-            "## 1. At-a-Glance Musical Profile\n"
-            f"- **Key Center**: {ir.metadata.global_key.label}\n"
-            f"- **Tempo & Feel**: {ir.metadata.bpm_global:.0f} BPM ({ir.metadata.time_signature}, {ir.metadata.feel.type})\n"
-            f"- **Vocals Detected**: {'Yes (Vocal Performance Pass active)' if ir.vocal_analysis.present else 'No (Instrumental)'}\n\n"
-            "## 2. Form & Structural Arc\n"
-            f"{section_lines}\n\n"
-            "## 3. Harmonic & Progression Analysis\n"
-            f"{prog_lines}\n"
-            f"{vocal_block}"
+        return render_grounded_template_essay(
+            ir,
+            profile,
+            depth=depth,
+            custom_focus=custom_focus,
+            generator_name=self.provider_name,
         )
 
     async def answer_draft_qa(

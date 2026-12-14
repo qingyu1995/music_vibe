@@ -67,14 +67,33 @@ class ProjectWorkspace:
             return None
         return OverridesPatch.model_validate_json(self.overrides_path.read_text(encoding="utf-8"))
 
-    def save_essay(self, markdown: str) -> None:
+    def save_essay(
+        self,
+        markdown: str,
+        *,
+        depth: str | None = None,
+        provider: str | None = None,
+    ) -> None:
         self.ensure_dirs()
         self.essay_path.write_text(markdown, encoding="utf-8")
+        if depth or provider:
+            meta = self.load_essay_meta()
+            if depth:
+                meta["depth"] = depth
+            if provider:
+                meta["provider"] = provider
+            (self.root / "essay_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     def load_essay(self) -> str | None:
         if not self.essay_path.exists():
             return None
         return self.essay_path.read_text(encoding="utf-8")
+
+    def load_essay_meta(self) -> dict[str, str]:
+        meta_path = self.root / "essay_meta.json"
+        if not meta_path.exists():
+            return {"depth": "intermediate", "provider": "antigravity"}
+        return json.loads(meta_path.read_text(encoding="utf-8"))
 
     def save_storyboard(self, draft: StoryboardDraft) -> None:
         self.ensure_dirs()

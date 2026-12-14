@@ -25,6 +25,12 @@ from music_vibe.core import (
     export_bundle_bytes,
     import_bundle_bytes,
 )
+from music_vibe.essay import (
+    HydratedEssay,
+    export_essay_markdown,
+    export_essay_print_html,
+    validate_and_hydrate_essay,
+)
 from music_vibe.llm import create_llm_provider
 from music_vibe.llm.vocal_critic import create_vocal_critic
 from music_vibe.mir import (
@@ -54,6 +60,7 @@ class RegenerateEssayRequest(BaseModel):
     depth: str = "intermediate"
     custom_focus: str | None = None
     ai_mode: str | None = None
+    excerpt_format: NotationFormat = "jianpu"
 
 
 class DraftQARequest(BaseModel):
@@ -373,17 +380,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         raise HTTPException(status_code=400, detail=f"Unsupported export_type: {export_type}")
 
-    @app.get("/api/projects/{project_id}/essay")
-    async def get_essay(project_id: str) -> dict:
+    @app.get("/api/projects/{project_id}/essay", response_model=HydratedEssay)
+    async def get_essay(
+        project_id: str,
+        excerpt_format: Annotated[NotationFormat, Query()] = "jianpu",
+    ) -> HydratedEssay:
         if db.get_project(project_id) is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        markdown = orchestrator.workspace_for(project_id).load_essay()
-        if markdown is None:
+        ws = orchestrator.workspace_for(project_id)
+        markdown = ws.load_essay()
+        ir = ws.load_analysis()
+        if markdown is None or ir is None:
             raise HTTPException(status_code=404, detail="Essay not ready yet")
-        return {"project_id": project_id, "markdown": markdown}
+        meta = ws.load_essay_meta()
+        return validate_and_hydrate_essay(
+            markdown,
+            ir,
+            project_id=project_id,
+            depth=meta.get("depth", "intermediate"),
+            provider=meta.get("provider", "antigravity"),
+            excerpt_format=excerpt_format,
+        )
 
-    @app.post("/api/projects/{project_id}/essay/regenerate")
-    async def regenerate_essay(project_id: str, req: RegenerateEssayRequest) -> dict:
+    @app.post("/api/projects/{project_id}/essay/regenerate", response_model=HydratedEssay)
+    async def regenerate_essay(project_id: str, req: RegenerateEssayRequest) -> HydratedEssay:
         record = db.get_project(project_id)
         if record is None:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -396,8 +416,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         markdown = await provider.generate_essay(
             ir, profile, depth=req.depth, custom_focus=req.custom_focus
         )
-        ws.save_essay(markdown)
-        return {"project_id": project_id, "provider": provider.provider_name, "markdown": markdown}
+        ws.save_essay(markdown, depth=req.depth, provider=provider.provider_name)
+        return validate_and_hydrate_essay(
+            markdown,
+            ir,
+            project_id=project_id,
+            depth=req.depth,
+            provider=provider.provider_name,
+            excerpt_format=req.excerpt_format,
+        )
+
+    @app.get("/api/projects/{project_id}/essay/export")
+    async def export_essay(
+        project_id: str,
+        export_type: Annotated[str, Query()] = "markdown",
+        excerpt_format: Annotated[NotationFormat, Query()] = "jianpu",
+    ) -> Response:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        markdown = ws.load_essay()
+        ir = ws.load_analysis()
+        if markdown is None or ir is None:
+            raise HTTPException(status_code=404, detail="Essay not ready yet")
+        meta = ws.load_essay_meta()
+        hydrated = validate_and_hydrate_essay(
+            markdown,
+            ir,
+            project_id=project_id,
+            depth=meta.get("depth", "intermediate"),
+            provider=meta.get("provider", "antigravity"),
+            excerpt_format=excerpt_format,
+        )
+        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+        if export_type == "markdown":
+            return Response(
+                content=export_essay_markdown(hydrated),
+                media_type="text/markdown; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{slug}_analysis.md"'},
+            )
+        if export_type == "print_html":
+            return HTMLResponse(content=export_essay_print_html(ir, hydrated))
+        raise HTTPException(status_code=400, detail=f"Unsupported export_type: {export_type}")
 
     @app.get("/api/projects/{project_id}/video/draft", response_model=StoryboardDraft)
     async def get_video_draft(project_id: str) -> StoryboardDraft:

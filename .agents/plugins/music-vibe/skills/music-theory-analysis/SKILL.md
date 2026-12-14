@@ -9,13 +9,7 @@ Use this skill when the user asks to analyze a track in their local Music Vibe w
 ## Procedure
 
 1. Call `list_projects` to identify the target `project_id` and confirm cached stages.
-2. Call `get_analysis_ir(project_id)` to load the verified Canonical Musical IR (`analysis.json`).
-3. Draft a deeply grounded Markdown essay covering:
-   - At-a-Glance Musical Profile (key, BPM, feel, form)
-   - Form & Structural Arc
-   - Harmonic & Progression Analysis (recognized Pop loops / Jazz ii–V–I & substitutions)
-   - Melodic, Rhythmic & Instrumental Craft
-   - Vocal Performance Analysis *(only when `vocal_analysis.present` is true)*
-   - Guided Listening Highlights citing exact measures (`[[m.X]]`)
-4. Persist the essay with `save_essay(project_id, markdown)`.
+2. Call `get_essay_rubric(project_id, depth)` (and `get_analysis_ir(project_id)` for full note detail) to load the Pop/Jazz/Vocal rubric and verified ground truth.
+3. Draft a deeply grounded Markdown essay citing exact measures using `[[m.X]]` or `[[m.X-Y]]` tags, including **Vocal Performance Analysis** only when `vocal_analysis.present` is true.
+4. Persist the essay with `save_essay(project_id, markdown, depth)` and verify `validation.invalid_count == 0`.
 5. Build or refine the 4K `StoryboardDraft` (matching each scene's `visual_focus` to the most important musical element and keeping callouts concise and non-overlapping) and persist with `save_storyboard(project_id, storyboard)`.

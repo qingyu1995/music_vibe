@@ -6,7 +6,7 @@ import asyncio
 import json
 import uuid
 
-from music_vibe.llm.base import GroundedTemplateProvider, build_fact_pack
+from music_vibe.llm.base import GroundedTemplateProvider
 from music_vibe.profiles.base import GenreProfile
 from music_vibe.storyboard.schema import QAComparisonOption, QAComparisonSegment
 from music_vibe.theory.ir import MusicalIR
@@ -37,21 +37,15 @@ class ClaudeProvider:
         depth: str = "intermediate",
         custom_focus: str | None = None,
     ) -> str:
-        fact_pack = build_fact_pack(ir, profile)
-        prompt = (
-            "Write a clear, insightful Markdown music theory analysis essay "
-            f"(depth={depth}) strictly grounded in the verified JSON below. "
-            "Never hallucinate chords, keys, or bar numbers not present in the JSON. "
-            "Include a Vocal Performance Analysis section whenever has_vocals is true.\n"
-            f"Custom focus: {custom_focus or 'None'}\n\n"
-            f"VERIFIED ANALYSIS JSON:\n{fact_pack}"
-        )
+        from music_vibe.essay.rubrics import build_essay_prompt
+
+        prompt = build_essay_prompt(ir, profile, depth=depth, custom_focus=custom_focus)
         client = self._get_client()
 
         def _call() -> str:
             msg = client.messages.create(
                 model=self.model,
-                max_tokens=2048,
+                max_tokens=2400,
                 messages=[{"role": "user", "content": prompt}],
             )
             parts = [b.text for b in msg.content if getattr(b, "type", "") == "text"]

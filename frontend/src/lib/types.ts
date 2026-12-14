@@ -246,3 +246,57 @@ export interface SheetMusicResult {
   geometry: ScoreGeometry;
   chord_diagrams_count: number;
 }
+
+export interface CitationRef {
+  token: string;
+  start_measure: number;
+  end_measure: number;
+  start_sec: number;
+  end_sec: number;
+  valid: boolean;
+  chords: string[];
+  roman_numerals: string[];
+  reason?: string | null;
+}
+
+export interface ScoreExcerpt {
+  id: string;
+  title: string;
+  start_measure: number;
+  end_measure: number;
+  start_sec: number;
+  end_sec: number;
+  notation_format: NotationFormat;
+  svg: string;
+  caption: string;
+}
+
+export interface EssaySection {
+  id: string;
+  title: string;
+  level: number;
+  body_markdown: string;
+  citations: CitationRef[];
+  excerpt_id: string | null;
+}
+
+export interface CitationValidationReport {
+  total_citations: number;
+  valid_count: number;
+  invalid_count: number;
+  grounded_ratio: number;
+  warnings: string[];
+}
+
+export interface HydratedEssay {
+  project_id: string;
+  title: string;
+  genre_profile: string;
+  depth: string;
+  provider: string;
+  markdown: string;
+  sections: EssaySection[];
+  citations: CitationRef[];
+  excerpts: ScoreExcerpt[];
+  validation: CitationValidationReport;
+}
