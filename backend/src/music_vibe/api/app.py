@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from music_vibe import __version__
@@ -33,9 +33,17 @@ from music_vibe.mir import (
     is_demucs_available,
     is_muscriptor_available,
 )
+from music_vibe.notation import (
+    SheetMusicResult,
+    export_midi_bytes,
+    export_musicxml_bytes,
+    render_printable_html,
+    render_sheet_music,
+)
 from music_vibe.profiles import default_profile_registry
 from music_vibe.storyboard.schema import QAComparisonSegment, StoryboardDraft
 from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry
+from music_vibe.theory.ir import NotationFormat
 
 
 class AnalyzeRequest(BaseModel):
@@ -273,9 +281,97 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=f"Unknown genre profile: {patch.genre_profile}")
         ws = orchestrator.workspace_for(project_id)
         ws.save_overrides(patch)
+        ws.clear_notation_cache()
         if patch.genre_profile:
             db.update_project(project_id, genre_profile=patch.genre_profile)
         return await orchestrator.rederive_after_overrides(project_id)
+
+    @app.get("/api/projects/{project_id}/audio")
+    async def stream_project_audio(project_id: str) -> FileResponse:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        normalized = ws.mir_dir / "normalized_stereo.wav"
+        source = ws.get_audio_path(record.audio_filename)
+        target = source if source is not None else (normalized if normalized.exists() else None)
+        if target is None:
+            raise HTTPException(status_code=404, detail="No audio file stored for this project")
+        media_map = {
+            ".wav": "audio/wav",
+            ".mp3": "audio/mpeg",
+            ".flac": "audio/flac",
+            ".m4a": "audio/mp4",
+            ".ogg": "audio/ogg",
+        }
+        return FileResponse(
+            path=str(target),
+            media_type=media_map.get(target.suffix.lower(), "application/octet-stream"),
+            filename=target.name,
+        )
+
+    @app.get("/api/projects/{project_id}/sheet-music", response_model=SheetMusicResult)
+    async def get_sheet_music(
+        project_id: str,
+        notation_format: Annotated[NotationFormat, Query(alias="format")] = "dual_western_jianpu",
+    ) -> SheetMusicResult:
+        if db.get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        if ir is None:
+            raise HTTPException(status_code=404, detail="Analysis not ready yet")
+
+        ws.notation_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = ws.notation_dir / f"{notation_format}.json"
+        if cache_path.exists():
+            return SheetMusicResult.model_validate_json(cache_path.read_text(encoding="utf-8"))
+
+        result = render_sheet_music(ir, notation_format)
+        cache_path.write_text(result.model_dump_json(), encoding="utf-8")
+        return result
+
+    @app.get("/api/projects/{project_id}/sheet-music/export")
+    async def export_sheet_music(
+        project_id: str,
+        export_type: Annotated[str, Query()] = "svg",
+        notation_format: Annotated[NotationFormat, Query(alias="format")] = "dual_western_jianpu",
+    ) -> Response:
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        ws = orchestrator.workspace_for(project_id)
+        ir = ws.load_analysis()
+        if ir is None:
+            raise HTTPException(status_code=404, detail="Analysis not ready yet")
+
+        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+
+        if export_type == "musicxml":
+            data = export_musicxml_bytes(ir)
+            return Response(
+                content=data,
+                media_type="application/vnd.recordare.musicxml+xml",
+                headers={"Content-Disposition": f'attachment; filename="{slug}.musicxml"'},
+            )
+        if export_type == "midi":
+            data = export_midi_bytes(ir)
+            return Response(
+                content=data,
+                media_type="audio/midi",
+                headers={"Content-Disposition": f'attachment; filename="{slug}.mid"'},
+            )
+
+        result = render_sheet_music(ir, notation_format)
+        if export_type == "print_html":
+            return HTMLResponse(content=render_printable_html(ir, result))
+        if export_type == "svg":
+            return Response(
+                content=result.svg.encode("utf-8"),
+                media_type="image/svg+xml",
+                headers={"Content-Disposition": f'attachment; filename="{slug}_{notation_format}.svg"'},
+            )
+        raise HTTPException(status_code=400, detail=f"Unsupported export_type: {export_type}")
 
     @app.get("/api/projects/{project_id}/essay")
     async def get_essay(project_id: str) -> dict:

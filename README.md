@@ -112,7 +112,7 @@ pnpm run build
 
 - [x] **Phase 1 — Laptop-First Foundation & Extensible Core**: Monorepo, `music-vibe start` CLI, SQLite WAL + sequential worker, Canonical IR v1.1, `GenreProfileRegistry` (`modern_pop`, `jazz`), DAG `AnalyzerRegistry`, `.mvibe.zip` bundler, Gemini/Claude adapters, Antigravity Plugin/MCP, and Studio Web UI.
 - [x] **Phase 2 — Local Python MIR, MuScriptor, Pop/Jazz Theory & Vocal Performance**: Audio prep, pluggable sequential stem separation (Demucs + laptop HPSS), beat/swing tracking, form segmentation, MuScriptor + lightweight CPU F0 & `music21` MusicXML/TAB transcription, Pop/Jazz CQT-Viterbi chord recognizer, Pop/Jazz symbolic theory passes (Roman numerals, cadences, modal interchange, `ii–V–I`, tritone subs, chord-scales), two-tier conditional `VocalPerformancePass` (CPU acoustics + Gemini Multimodal / optional `VocalCritic` vLLM), and inline chord overrides.
-- [ ] **Phase 3 — Multi-Format Sheet Music Engine (Western Verovio, Jianpu SVG, Guitar TAB)**
+- [x] **Phase 3 — Multi-Format Sheet Music Engine (Western Verovio, Jianpu SVG, Guitar TAB)**: Enriched `music21` MusicXML & two-track MIDI exporter, Verovio Western Staff SVG, custom movable-do Jianpu (简谱) SVG, 6-string Guitar TAB + Pop/Jazz chord diagrams SVG, Dual stacked views with `data-measure-id`/`data-note-id` sync geometry, print-ready PDF view, synced audio player bar, and automatic notation cache invalidation on overrides.
 - [ ] **Phase 4 — Grounded Theory & Vocal Essay Engine + Citations & PDF Export**
 - [ ] **Phase 5 — 4K Remotion Video Studio, Dynamic Visualizers & FluidSynth Q&A A/B Comparisons**
 - [ ] **Phase 6 — Laptop Benchmarking, Accuracy Tuning & Extensibility Verification**

@@ -209,3 +209,40 @@ export interface StoryboardDraft {
   callouts: CalloutItem[];
   qa_comparisons: QAComparisonSegment[];
 }
+
+export interface MeasureBox {
+  measure: number;
+  start_sec: number;
+  end_sec: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  system_index: number;
+}
+
+export interface NoteBox {
+  note_id: string;
+  measure: number;
+  start_sec: number;
+  end_sec: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScoreGeometry {
+  width: number;
+  height: number;
+  measures: MeasureBox[];
+  notes: NoteBox[];
+}
+
+export interface SheetMusicResult {
+  format: NotationFormat;
+  engine: string;
+  svg: string;
+  geometry: ScoreGeometry;
+  chord_diagrams_count: number;
+}

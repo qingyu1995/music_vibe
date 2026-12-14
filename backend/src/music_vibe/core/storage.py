@@ -85,6 +85,15 @@ class ProjectWorkspace:
             return None
         return StoryboardDraft.model_validate_json(self.storyboard_path.read_text(encoding="utf-8"))
 
+    @property
+    def notation_dir(self) -> Path:
+        return self.root / "notation"
+
+    def clear_notation_cache(self) -> None:
+        if self.notation_dir.exists():
+            for f in self.notation_dir.glob("*.json"):
+                f.unlink(missing_ok=True)
+
     def detected_cached_stages(self) -> list[str]:
         stages: list[str] = []
         if self.raw_ir_path.exists():

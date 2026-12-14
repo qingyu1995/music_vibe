@@ -2,8 +2,10 @@ import type {
   GenreProfileInfo,
   HealthInfo,
   MusicalIR,
+  NotationFormat,
   ProjectRecord,
   QAComparisonSegment,
+  SheetMusicResult,
   StoryboardDraft,
 } from "./types";
 
@@ -48,6 +50,22 @@ export const api = {
 
   bundleUrl: (id: string, includeAudio = true) =>
     `${API_BASE}/api/projects/${id}/bundle?include_audio=${includeAudio}`,
+
+  audioUrl: (id: string) => `${API_BASE}/api/projects/${id}/audio`,
+
+  sheetMusic: (id: string, format: NotationFormat) =>
+    apiJson<SheetMusicResult>(
+      `/api/projects/${id}/sheet-music?format=${encodeURIComponent(format)}`
+    ),
+
+  sheetMusicExportUrl: (
+    id: string,
+    exportType: "svg" | "musicxml" | "midi" | "print_html",
+    format: NotationFormat
+  ) =>
+    `${API_BASE}/api/projects/${id}/sheet-music/export?export_type=${encodeURIComponent(
+      exportType
+    )}&format=${encodeURIComponent(format)}`,
 
   analysis: (id: string) => apiJson<MusicalIR>(`/api/projects/${id}/analysis`),
 
