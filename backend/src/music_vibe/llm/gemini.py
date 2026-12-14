@@ -6,7 +6,7 @@ import asyncio
 import json
 import uuid
 
-from music_vibe.llm.base import GroundedTemplateProvider, build_fact_pack
+from music_vibe.llm.base import GroundedTemplateProvider
 from music_vibe.profiles.base import GenreProfile
 from music_vibe.storyboard.schema import QAComparisonOption, QAComparisonSegment
 from music_vibe.theory.ir import MusicalIR
@@ -37,15 +37,9 @@ class GeminiProvider:
         depth: str = "intermediate",
         custom_focus: str | None = None,
     ) -> str:
-        fact_pack = build_fact_pack(ir, profile)
-        prompt = (
-            "You are a professional music theorist and vocal coach. Write a clear, engaging Markdown "
-            f"music theory analysis essay (depth={depth}) strictly grounded in the verified JSON below. "
-            "Never invent chords, keys, or bar numbers not present in the JSON. "
-            "Include a dedicated Vocal Performance Analysis section if has_vocals is true.\n"
-            f"Custom focus: {custom_focus or 'None'}\n\n"
-            f"VERIFIED ANALYSIS JSON:\n{fact_pack}"
-        )
+        from music_vibe.essay.rubrics import build_essay_prompt
+
+        prompt = build_essay_prompt(ir, profile, depth=depth, custom_focus=custom_focus)
         client = self._get_client()
 
         def _call() -> str:

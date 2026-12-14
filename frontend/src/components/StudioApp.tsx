@@ -22,11 +22,13 @@ import {
   Volume2,
 } from "lucide-react";
 
+import EssayReader from "@/components/EssayReader";
 import SheetMusicViewer from "@/components/SheetMusicViewer";
 import { api } from "@/lib/api";
 import type {
   GenreProfileInfo,
   HealthInfo,
+  HydratedEssay,
   MusicalIR,
   NotationFormat,
   ProjectRecord,
@@ -75,7 +77,7 @@ export default function StudioApp() {
   // Active workspace data
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
   const [analysis, setAnalysis] = useState<MusicalIR | null>(null);
-  const [essay, setEssay] = useState<string | null>(null);
+  const [essay, setEssay] = useState<HydratedEssay | null>(null);
   const [draft, setDraft] = useState<StoryboardDraft | null>(null);
   const [liveMessage, setLiveMessage] = useState<string>("");
 
@@ -109,10 +111,6 @@ export default function StudioApp() {
   const [overrideChordId, setOverrideChordId] = useState("");
   const [overrideChordSymbol, setOverrideChordSymbol] = useState("");
 
-  // Essay controls
-  const [essayDepth, setEssayDepth] = useState("intermediate");
-  const [essayFocus, setEssayFocus] = useState("");
-
   // Draft Q&A form
   const [qaMeasure, setQaMeasure] = useState("4");
   const [qaQuestion, setQaQuestion] = useState("");
@@ -140,8 +138,8 @@ export default function StudioApp() {
     }
 
     if (proj.completed_stages.includes("essay")) {
-      const e = await api.essay(projectId);
-      setEssay(e.markdown);
+      const hydrated = await api.essay(projectId);
+      setEssay(hydrated);
     } else {
       setEssay(null);
     }
@@ -313,20 +311,6 @@ export default function StudioApp() {
       setSheetRefreshNonce((n) => n + 1);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to apply overrides");
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleRegenerateEssay = async () => {
-    if (!activeProjectId) return;
-    setBusyAction("essay");
-    setErrorBanner(null);
-    try {
-      const res = await api.regenerateEssay(activeProjectId, essayDepth, essayFocus);
-      setEssay(res.markdown);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to regenerate essay");
     } finally {
       setBusyAction(null);
     }
@@ -1068,80 +1052,14 @@ export default function StudioApp() {
 
               {/* TAB 2: GROUNDED THEORY & VOCAL ESSAY */}
               {activeTab === "essay" && (
-                <div className="space-y-5">
-                  {analysis?.vocal_analysis.present && analysis.vocal_analysis.overall_summary && (
-                    <div className="studio-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <span className="text-xs text-[var(--ink-muted)]">Vocal Range</span>
-                        <div className="font-mono text-lg font-semibold">
-                          {analysis.vocal_analysis.range?.low} – {analysis.vocal_analysis.range?.high}
-                        </div>
-                        <span className="text-xs text-[var(--ink-muted)]">
-                          Tessitura {analysis.vocal_analysis.range?.tessitura}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-xs text-[var(--ink-muted)]">Pitch Accuracy</span>
-                        <div className="font-mono text-lg font-semibold text-[var(--sage)]">
-                          {Math.round(
-                            analysis.vocal_analysis.overall_summary.pitch_accuracy_score * 100
-                          )}
-                          %
-                        </div>
-                        <span className="text-xs text-[var(--ink-muted)]">
-                          Vibrato {analysis.vocal_analysis.overall_summary.vibrato_avg_rate_hz.toFixed(1)} Hz
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-xs text-[var(--ink-muted)]">Dynamic Range</span>
-                        <div className="font-mono text-lg font-semibold">
-                          {analysis.vocal_analysis.overall_summary.dynamic_range_db.toFixed(1)} dB
-                        </div>
-                        <span className="text-xs text-[var(--ink-muted)]">
-                          Backend: {analysis.vocal_analysis.overall_summary.critic_backend}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="studio-card p-6 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          id="select-essay-depth"
-                          value={essayDepth}
-                          onChange={(e) => setEssayDepth(e.target.value)}
-                          className="studio-input px-3 py-1.5 text-xs"
-                        >
-                          <option value="accessible">Accessible</option>
-                          <option value="intermediate">Intermediate</option>
-                          <option value="advanced">Deep Theory / Conservatory</option>
-                        </select>
-                        <input
-                          id="input-essay-focus"
-                          value={essayFocus}
-                          onChange={(e) => setEssayFocus(e.target.value)}
-                          placeholder="Optional focus (e.g., vocal phrasing & modal borrowing)"
-                          className="studio-input px-3 py-1.5 text-xs w-64"
-                        />
-                      </div>
-                      <button
-                        id="btn-regenerate-essay"
-                        type="button"
-                        onClick={handleRegenerateEssay}
-                        disabled={busyAction === "essay"}
-                        className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        {busyAction === "essay" ? "Generating…" : "Regenerate Essay"}
-                      </button>
-                    </div>
-
-                    <article className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--ink)] font-sans">
-                      {essay || "Essay will appear once analysis completes."}
-                    </article>
-                  </div>
-                </div>
+                <EssayReader
+                  projectId={activeProject.id}
+                  analysis={analysis}
+                  essay={essay}
+                  defaultAiMode={activeProject.ai_mode}
+                  onEssayUpdated={setEssay}
+                  onSeekToMeasure={handleSeekToMeasure}
+                />
               )}
 
               {/* TAB 3: HUMAN-READABLE 4K VIDEO DRAFT, TIMELINE & Q&A STUDIO */}

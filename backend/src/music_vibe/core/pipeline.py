@@ -191,7 +191,7 @@ class PipelineOrchestrator:
             if workspace.load_essay() is None or "essay" in force_set or "theory" in force_set:
                 emit("essay", 0.85, f"Generating grounded essay via {self.llm_provider.provider_name}")
                 essay_md = await self.llm_provider.generate_essay(ir, profile)
-                workspace.save_essay(essay_md)
+                workspace.save_essay(essay_md, depth="intermediate", provider=self.llm_provider.provider_name)
             else:
                 emit("essay", 0.85, "Loaded cached analysis essay")
 

@@ -1,6 +1,7 @@
 import type {
   GenreProfileInfo,
   HealthInfo,
+  HydratedEssay,
   MusicalIR,
   NotationFormat,
   ProjectRecord,
@@ -83,17 +84,39 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  essay: (id: string) => apiJson<{ project_id: string; markdown: string }>(`/api/projects/${id}/essay`),
-
-  regenerateEssay: (id: string, depth: string, customFocus: string) =>
-    apiJson<{ project_id: string; provider: string; markdown: string }>(
-      `/api/projects/${id}/essay/regenerate`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ depth, custom_focus: customFocus || null }),
-      }
+  essay: (id: string, excerptFormat: NotationFormat = "jianpu") =>
+    apiJson<HydratedEssay>(
+      `/api/projects/${id}/essay?excerpt_format=${encodeURIComponent(excerptFormat)}`
     ),
+
+  regenerateEssay: (
+    id: string,
+    params: {
+      depth: string;
+      customFocus: string;
+      aiMode?: string;
+      excerptFormat?: NotationFormat;
+    }
+  ) =>
+    apiJson<HydratedEssay>(`/api/projects/${id}/essay/regenerate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        depth: params.depth,
+        custom_focus: params.customFocus || null,
+        ai_mode: params.aiMode || null,
+        excerpt_format: params.excerptFormat || "jianpu",
+      }),
+    }),
+
+  essayExportUrl: (
+    id: string,
+    exportType: "markdown" | "print_html",
+    excerptFormat: NotationFormat = "jianpu"
+  ) =>
+    `${API_BASE}/api/projects/${id}/essay/export?export_type=${encodeURIComponent(
+      exportType
+    )}&excerpt_format=${encodeURIComponent(excerptFormat)}`,
 
   videoDraft: (id: string) => apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft`),
 

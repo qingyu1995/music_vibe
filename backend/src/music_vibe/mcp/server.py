@@ -15,6 +15,12 @@ from music_vibe import __version__
 from music_vibe.config import Settings, get_settings
 from music_vibe.core.database import Database
 from music_vibe.core.storage import ProjectWorkspace
+from music_vibe.essay import (
+    build_essay_rubric,
+    build_verified_fact_pack,
+    validate_and_hydrate_essay,
+)
+from music_vibe.profiles import default_profile_registry
 from music_vibe.storyboard.schema import StoryboardDraft
 
 MCP_TOOLS: list[dict[str, Any]] = [
@@ -33,13 +39,27 @@ MCP_TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "get_essay_rubric",
+        "description": "Fetch the Pop/Jazz/Vocal essay rubric, [[m.X]] citation rules, and verified fact-pack for a project.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "depth": {"type": "string", "enum": ["accessible", "intermediate", "advanced"]},
+                "custom_focus": {"type": "string"},
+            },
+            "required": ["project_id"],
+        },
+    },
+    {
         "name": "save_essay",
-        "description": "Save a grounded Markdown music theory & vocal performance essay authored by Antigravity.",
+        "description": "Validate [[m.X]] citations and save a grounded Markdown music theory & vocal essay authored by Antigravity.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
                 "markdown": {"type": "string"},
+                "depth": {"type": "string"},
             },
             "required": ["project_id", "markdown"],
         },
@@ -81,13 +101,34 @@ class MusicVibeMCPServer:
                 raise ValueError(f"No analysis.json found for project '{project_id}'. Run MIR analysis first.")
             return ir.model_dump()
 
+        if name == "get_essay_rubric":
+            project_id = str(arguments["project_id"])
+            ir = self._workspace(project_id).load_analysis()
+            if ir is None:
+                raise ValueError(f"No analysis.json found for project '{project_id}'. Run MIR analysis first.")
+            profile = default_profile_registry.get(ir.metadata.genre_profile)
+            depth = str(arguments.get("depth") or "intermediate")
+            custom_focus = arguments.get("custom_focus")
+            return {
+                "rubric": build_essay_rubric(ir, profile, depth=depth, custom_focus=custom_focus),
+                "fact_pack": build_verified_fact_pack(ir, profile),
+            }
+
         if name == "save_essay":
             project_id = str(arguments["project_id"])
             markdown = str(arguments["markdown"])
+            depth = str(arguments.get("depth") or "intermediate")
             ws = self._workspace(project_id)
-            ws.save_essay(markdown)
+            ws.save_essay(markdown, depth=depth, provider="antigravity_plugin")
             self.db.update_project(project_id, completed_stages=ws.detected_cached_stages())
-            return {"saved": True, "project_id": project_id, "length": len(markdown)}
+            ir = ws.load_analysis()
+            validation = None
+            if ir is not None:
+                hydrated = validate_and_hydrate_essay(
+                    markdown, ir, project_id=project_id, depth=depth, provider="antigravity_plugin", max_excerpts=0
+                )
+                validation = hydrated.validation.model_dump()
+            return {"saved": True, "project_id": project_id, "length": len(markdown), "validation": validation}
 
         if name == "save_storyboard":
             project_id = str(arguments["project_id"])
