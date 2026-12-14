@@ -24,7 +24,10 @@ MODERN_POP_PROFILE = GenreProfile(
     ),
     analyzer_passes=(
         "key_mode",
+        "functional_harmony",
+        "modal_interchange",
         "progression_pattern",
+        "melodic_contour",
         "vocal_performance",
     ),
     default_visual_focus="vocal_performance",

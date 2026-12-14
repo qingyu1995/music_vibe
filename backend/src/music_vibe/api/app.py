@@ -26,6 +26,13 @@ from music_vibe.core import (
     import_bundle_bytes,
 )
 from music_vibe.llm import create_llm_provider
+from music_vibe.llm.vocal_critic import create_vocal_critic
+from music_vibe.mir import (
+    LocalPythonMIRRunner,
+    is_basic_pitch_available,
+    is_demucs_available,
+    is_muscriptor_available,
+)
 from music_vibe.profiles import default_profile_registry
 from music_vibe.storyboard.schema import QAComparisonSegment, StoryboardDraft
 from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry
@@ -54,11 +61,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     db = Database(cfg.db_path)
     event_bus = EventBus()
     llm_provider = create_llm_provider(cfg)
+    vocal_critic = create_vocal_critic(cfg)
+    mir_runner = LocalPythonMIRRunner(
+        stem_backend=cfg.stem_backend,
+        transcription_backend=cfg.transcription_backend,
+        muscriptor_model_size=cfg.muscriptor_model_size,
+    )
     orchestrator = PipelineOrchestrator(
         db=db,
         projects_dir=cfg.projects_dir,
         event_bus=event_bus,
         llm_provider=llm_provider,
+        mir_runner=mir_runner,
+        vocal_critic=vocal_critic,
     )
 
     @asynccontextmanager
@@ -98,6 +113,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "deployment_mode": "laptop_lightweight",
             "ai_mode": cfg.ai_mode,
             "active_llm_provider": llm_provider.provider_name,
+            "mir_runner": mir_runner.name,
+            "vocal_critic_backend": vocal_critic.name,
+            "optional_ml_available": {
+                "demucs": is_demucs_available(),
+                "muscriptor": is_muscriptor_available(),
+                "basic_pitch": is_basic_pitch_available(),
+            },
             "max_concurrent_jobs": cfg.max_concurrent_jobs,
             "registered_profiles": [p.id for p in default_profile_registry.list_profiles()],
             "registered_analyzers": default_analyzer_registry.list_passes(),

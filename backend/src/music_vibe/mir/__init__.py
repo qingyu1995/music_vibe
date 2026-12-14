@@ -1,5 +1,16 @@
-"""Local Python MIR runners."""
+"""Local Python MIR runners and signal-processing stages."""
 
 from music_vibe.mir.base import LocalFoundationMIRRunner, MIRRunner, ProgressCallback
+from music_vibe.mir.local_runner import LocalPythonMIRRunner
+from music_vibe.mir.stems import is_demucs_available
+from music_vibe.mir.transcription import is_basic_pitch_available, is_muscriptor_available
 
-__all__ = ["LocalFoundationMIRRunner", "MIRRunner", "ProgressCallback"]
+__all__ = [
+    "LocalFoundationMIRRunner",
+    "LocalPythonMIRRunner",
+    "MIRRunner",
+    "ProgressCallback",
+    "is_basic_pitch_available",
+    "is_demucs_available",
+    "is_muscriptor_available",
+]

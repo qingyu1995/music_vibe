@@ -35,8 +35,11 @@ class Settings(BaseSettings):
 
     # Optional remote VocalCritic vLLM endpoint (for high-VRAM remote GPU)
     vocal_critic_url: str | None = None
+    vocal_critic_backend: Literal["auto", "local_acoustics", "gemini_audio", "vocal_critic_vllm"] = "auto"
 
     # Local MIR defaults (laptop memory-safe)
+    stem_backend: Literal["auto", "demucs", "lightweight_hpss"] = "auto"
+    transcription_backend: Literal["auto", "muscriptor", "basic_pitch", "lightweight_f0"] = "auto"
     muscriptor_model_size: Literal["small", "medium", "large"] = "small"
     max_concurrent_jobs: int = 1  # Sequential execution keeps laptop peak RAM <= 4-6 GB
 

@@ -51,6 +51,9 @@ uv sync --extra dev
 # Optional: enable standalone Gemini / Claude SDKs
 # uv sync --extra dev --extra llm
 
+# Optional: enable heavy PyTorch MIR backends (Demucs & MuScriptor)
+# uv sync --extra dev --extra mir-ml
+
 # Frontend
 cd ../frontend
 pnpm install
@@ -73,14 +76,20 @@ uv run music-vibe profiles               # List registered genre profiles
 uv run music-vibe mcp                    # Run the local stdio MCP server
 ```
 
-### 3. Optional Cloud API Environment Variables
+### 3. Optional Cloud AI & MIR Backend Environment Variables
 
-Only needed if running outside **Antigravity Plugin Mode**:
+Only needed if running outside **Antigravity Plugin Mode** or customizing MIR backends:
 
 ```bash
-export MUSIC_VIBE_AI_MODE=gemini          # or "claude" or "antigravity"
+export MUSIC_VIBE_AI_MODE=gemini          # "antigravity" | "gemini" | "claude"
 export GEMINI_API_KEY="your-gemini-key"
 export ANTHROPIC_API_KEY="your-claude-key"
+
+# Optional MIR overrides (auto-falls back to laptop-lightweight CPU runners)
+export MUSIC_VIBE_STEM_BACKEND=auto            # "auto" | "demucs" | "lightweight_hpss"
+export MUSIC_VIBE_TRANSCRIPTION_BACKEND=auto   # "auto" | "muscriptor" | "lightweight_f0"
+export MUSIC_VIBE_MUSCRIPTOR_MODEL_SIZE=small  # "small" (CPU) | "medium" (MPS/GPU) | "large"
+export MUSIC_VIBE_VOCAL_CRITIC_URL=""          # Optional remote opendilab/VocalCritic vLLM URL
 ```
 
 ### 4. Verify Tests & Builds
@@ -102,7 +111,7 @@ pnpm run build
 ## Roadmap
 
 - [x] **Phase 1 — Laptop-First Foundation & Extensible Core**: Monorepo, `music-vibe start` CLI, SQLite WAL + sequential worker, Canonical IR v1.1, `GenreProfileRegistry` (`modern_pop`, `jazz`), DAG `AnalyzerRegistry`, `.mvibe.zip` bundler, Gemini/Claude adapters, Antigravity Plugin/MCP, and Studio Web UI.
-- [ ] **Phase 2 — Local Python MIR, MuScriptor, Pop/Jazz Theory & Vocal Performance**
+- [x] **Phase 2 — Local Python MIR, MuScriptor, Pop/Jazz Theory & Vocal Performance**: Audio prep, pluggable sequential stem separation (Demucs + laptop HPSS), beat/swing tracking, form segmentation, MuScriptor + lightweight CPU F0 & `music21` MusicXML/TAB transcription, Pop/Jazz CQT-Viterbi chord recognizer, Pop/Jazz symbolic theory passes (Roman numerals, cadences, modal interchange, `ii–V–I`, tritone subs, chord-scales), two-tier conditional `VocalPerformancePass` (CPU acoustics + Gemini Multimodal / optional `VocalCritic` vLLM), and inline chord overrides.
 - [ ] **Phase 3 — Multi-Format Sheet Music Engine (Western Verovio, Jianpu SVG, Guitar TAB)**
 - [ ] **Phase 4 — Grounded Theory & Vocal Essay Engine + Citations & PDF Export**
 - [ ] **Phase 5 — 4K Remotion Video Studio, Dynamic Visualizers & FluidSynth Q&A A/B Comparisons**

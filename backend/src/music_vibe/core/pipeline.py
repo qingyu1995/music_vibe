@@ -13,7 +13,8 @@ from music_vibe.core.database import Database, ProjectRecord
 from music_vibe.core.events import EventBus
 from music_vibe.core.storage import ProjectWorkspace
 from music_vibe.llm.base import LLMProvider
-from music_vibe.mir.base import LocalFoundationMIRRunner, MIRRunner
+from music_vibe.llm.vocal_critic import LocalAcousticsVocalCritic, VocalCriticBackend
+from music_vibe.mir import LocalPythonMIRRunner, MIRRunner
 from music_vibe.profiles import GenreProfileRegistry, default_profile_registry
 from music_vibe.storyboard import StoryboardDraft, build_initial_storyboard
 from music_vibe.theory import (
@@ -44,6 +45,7 @@ class PipelineOrchestrator:
         event_bus: EventBus,
         llm_provider: LLMProvider,
         mir_runner: MIRRunner | None = None,
+        vocal_critic: VocalCriticBackend | None = None,
         profile_registry: GenreProfileRegistry = default_profile_registry,
         analyzer_registry: AnalyzerRegistry = default_analyzer_registry,
     ) -> None:
@@ -51,7 +53,8 @@ class PipelineOrchestrator:
         self.projects_dir = projects_dir
         self.event_bus = event_bus
         self.llm_provider = llm_provider
-        self.mir_runner = mir_runner or LocalFoundationMIRRunner()
+        self.mir_runner = mir_runner or LocalPythonMIRRunner()
+        self.vocal_critic = vocal_critic or LocalAcousticsVocalCritic()
         self.profile_registry = profile_registry
         self.analyzer_registry = analyzer_registry
 
@@ -168,6 +171,11 @@ class PipelineOrchestrator:
                 emit("theory", 0.65, f"Running {profile.display_name} analyzer DAG ({', '.join(profile.analyzer_passes)})")
                 overrides = workspace.load_overrides()
                 ir = apply_overrides(raw_ir, overrides)
+                vocals_stem = workspace.mir_dir / "stems" / "vocals.wav"
+                if ir.vocal_analysis.present and vocals_stem.exists() and self.vocal_critic.name != "local_acoustics":
+                    ir.vocal_analysis = await self.vocal_critic.enrich(
+                        vocals_stem, ir.vocal_analysis, genre_name=profile.display_name
+                    )
                 pass_results = self.analyzer_registry.run_all(ir, profile)
                 workspace.save_analysis(ir)
                 summary_notes = ", ".join(

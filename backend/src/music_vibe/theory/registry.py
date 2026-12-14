@@ -1,4 +1,4 @@
-"""Composable DAG-ordered AnalyzerRegistry and starter Phase 1 passes."""
+"""Composable DAG-ordered AnalyzerRegistry and conditional VocalPerformancePass."""
 
 from __future__ import annotations
 
@@ -6,13 +6,10 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from music_vibe.theory.ir import MusicalIR, TheoryFinding
+
 if TYPE_CHECKING:
     from music_vibe.profiles.base import GenreProfile
-from music_vibe.theory.ir import (
-    MusicalIR,
-    ProgressionInfo,
-    TheoryFinding,
-)
 
 
 @dataclass
@@ -104,91 +101,6 @@ class AnalyzerRegistry:
         return results
 
 
-class KeyModePass:
-    """Ensures every measure and chord carries a normalized key context."""
-
-    id = "key_mode"
-    depends_on: tuple[str, ...] = ()
-
-    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
-        return True
-
-    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        key_label = ir.metadata.global_key.label
-        for measure in ir.timeline.measures:
-            if not measure.key:
-                measure.key = key_label
-        for chord in ir.harmony:
-            if not chord.key_context:
-                chord.key_context = key_label
-        return PassResult(pass_id=self.id, notes=[f"Key context anchored to {key_label}"])
-
-
-class ProgressionPatternPass:
-    """Recognizes recurring Pop loops and Jazz turnarounds across chord events."""
-
-    id = "progression_pattern"
-    depends_on: tuple[str, ...] = ("key_mode",)
-
-    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
-        return len(ir.harmony) >= 3
-
-    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        if ir.progressions:
-            return PassResult(pass_id=self.id, notes=["Preserved existing recognized progressions"])
-
-        added = 0
-        # Detect simple 4-chord phrases when none were pre-labeled
-        for start in range(0, len(ir.harmony), 4):
-            chunk = ir.harmony[start : start + 4]
-            if len(chunk) < 2:
-                continue
-            seq = [c.roman_numeral or c.symbol for c in chunk]
-            label = self._classify_pattern(seq, profile.id)
-            prog_id = f"prog_{start // 4 + 1}"
-            ir.progressions.append(
-                ProgressionInfo(
-                    id=prog_id,
-                    label=label,
-                    measure_range=(chunk[0].measure, chunk[-1].measure),
-                    roman_sequence=seq,
-                    chord_ids=[c.id for c in chunk],
-                )
-            )
-            for idx, chord in enumerate(chunk):
-                chord.progression_id = prog_id
-                chord.progression_index = idx
-            added += 1
-
-        if added > 0 and not any(f.type == "recognized_progression" for f in ir.theory_findings):
-            first = ir.progressions[0]
-            first_chords = [c for c in ir.harmony if c.progression_id == first.id]
-            if first_chords:
-                ir.theory_findings.append(
-                    TheoryFinding(
-                        id=f"find_prog_{first.id}",
-                        category="harmony",
-                        type="recognized_progression",
-                        importance=0.85,
-                        measure_range=first.measure_range,
-                        time_range=(first_chords[0].start_sec, first_chords[-1].end_sec),
-                        recommended_visual_focus="chord_voicing",
-                        summary=f"Detected {first.label} ({' -> '.join(first.roman_sequence)}).",
-                        evidence={"roman_sequence": first.roman_sequence, "chords": [c.symbol for c in first_chords]},
-                    )
-                )
-        return PassResult(pass_id=self.id, findings_added=added)
-
-    @staticmethod
-    def _classify_pattern(seq: list[str], profile_id: str) -> str:
-        joined = "-".join(seq).lower()
-        if "ii" in joined and ("v7" in joined or "v13" in joined or "bii7" in joined):
-            return "Jazz ii–V–I Turnaround"
-        if seq[:4] == ["I", "V", "vi", "IV"]:
-            return "Pop Axis Loop (I–V–vi–IV)"
-        return "Jazz Harmonic Phrase" if profile_id == "jazz" else "Harmonic Phrase"
-
-
 class VocalPerformancePass:
     """Conditional vocal analysis pass — active on vocal tracks (default on in Modern Pop)."""
 
@@ -212,7 +124,7 @@ class VocalPerformancePass:
                     id=finding_id,
                     category="vocal",
                     type=event.technique,
-                    importance=0.88,
+                    importance=0.90,
                     measure_range=event.measure_range,
                     time_range=event.time_range,
                     recommended_visual_focus="vocal_performance",
@@ -229,9 +141,22 @@ class VocalPerformancePass:
 
 
 def create_default_analyzer_registry() -> AnalyzerRegistry:
+    from music_vibe.theory.analyzers import (
+        FunctionalHarmonyPass,
+        JazzHarmonyPass,
+        KeyModePass,
+        MelodicContourPass,
+        ModalInterchangePass,
+        ProgressionPatternPass,
+    )
+
     registry = AnalyzerRegistry()
     registry.register(KeyModePass())
+    registry.register(FunctionalHarmonyPass())
+    registry.register(ModalInterchangePass())
+    registry.register(JazzHarmonyPass())
     registry.register(ProgressionPatternPass())
+    registry.register(MelodicContourPass())
     registry.register(VocalPerformancePass())
     return registry
 

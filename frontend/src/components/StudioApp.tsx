@@ -88,6 +88,8 @@ export default function StudioApp() {
   const [overrideTonic, setOverrideTonic] = useState("G");
   const [overrideMode, setOverrideMode] = useState("major");
   const [overrideBpm, setOverrideBpm] = useState("118");
+  const [overrideChordId, setOverrideChordId] = useState("");
+  const [overrideChordSymbol, setOverrideChordSymbol] = useState("");
 
   // Essay controls
   const [essayDepth, setEssayDepth] = useState("intermediate");
@@ -241,10 +243,16 @@ export default function StudioApp() {
     setBusyAction("overrides");
     setErrorBanner(null);
     try {
+      const chordOverrides =
+        overrideChordId && overrideChordSymbol.trim()
+          ? [{ chord_id: overrideChordId, symbol: overrideChordSymbol.trim() }]
+          : [];
       const updated = await api.patchOverrides(activeProjectId, {
         global_key: { tonic: overrideTonic, mode: overrideMode },
         bpm_global: Number(overrideBpm) || 120,
+        chords: chordOverrides,
       });
+      setOverrideChordSymbol("");
       setAnalysis(updated);
       await loadProjectArtifacts(activeProjectId);
     } catch (err) {
@@ -870,15 +878,47 @@ export default function StudioApp() {
                     </div>
                   </div>
 
+                  {/* Detected Theory & Vocal Highlights */}
+                  {analysis.theory_findings.length > 0 && (
+                    <div className="studio-card p-5 space-y-3">
+                      <h3 className="text-base font-semibold">
+                        Detected Theory &amp; Vocal Highlights
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {analysis.theory_findings.map((finding) => (
+                          <div
+                            key={finding.id}
+                            className="studio-surface p-3.5 space-y-1 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--ink)] capitalize">
+                                {finding.type.replaceAll("_", " ")}
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--accent)]">
+                                m.{finding.measure_range[0]}
+                                {finding.measure_range[1] !== finding.measure_range[0]
+                                  ? `–${finding.measure_range[1]}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <p className="text-[var(--ink-muted)] leading-relaxed">
+                              {finding.summary}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Non-Destructive Quick Fix Overrides */}
-                  <form onSubmit={handleSaveOverrides} className="studio-card p-5">
-                    <div className="flex items-center gap-2 mb-3">
+                  <form onSubmit={handleSaveOverrides} className="studio-card p-5 space-y-3">
+                    <div className="flex items-center gap-2">
                       <Sliders className="w-4 h-4 text-[var(--accent)]" />
                       <h3 className="text-base font-semibold">
                         Quick-Fix Overrides (Skips Audio MIR)
                       </h3>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                    <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
                       <div>
                         <label htmlFor="override-tonic" className="block text-xs font-medium mb-1">
                           Key Tonic
@@ -915,6 +955,36 @@ export default function StudioApp() {
                           type="number"
                           value={overrideBpm}
                           onChange={(e) => setOverrideBpm(e.target.value)}
+                          className="studio-input w-full px-3 py-1.5 text-sm font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="override-chord-bar" className="block text-xs font-medium mb-1">
+                          Fix Bar (opt.)
+                        </label>
+                        <select
+                          id="override-chord-bar"
+                          value={overrideChordId}
+                          onChange={(e) => setOverrideChordId(e.target.value)}
+                          className="studio-input w-full px-2.5 py-1.5 text-xs font-mono"
+                        >
+                          <option value="">None</option>
+                          {analysis.harmony.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              m.{ch.measure} ({ch.symbol})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="override-chord-sym" className="block text-xs font-medium mb-1">
+                          New Chord
+                        </label>
+                        <input
+                          id="override-chord-sym"
+                          value={overrideChordSymbol}
+                          onChange={(e) => setOverrideChordSymbol(e.target.value)}
+                          placeholder="e.g. B7#11"
                           className="studio-input w-full px-3 py-1.5 text-sm font-mono"
                         />
                       </div>
