@@ -127,6 +127,19 @@ class LocalPythonMIRRunner:
                 vocal_analysis = candidate_vocal
             gc.collect()
 
+        # Per-section arrangement analysis across all separated stems (Demucs 4/6-stem or HPSS)
+        from music_vibe.mir.arrangement import extract_arrangement_from_stems
+
+        emit("arrangement", 0.97, "Analyzing per-section stem activity, density, and register")
+        arrangement = extract_arrangement_from_stems(
+            stems,
+            sections,
+            timeline.measures,
+            sr=prepared.sample_rate,
+            has_vocals=vocal_analysis.present,
+        )
+        gc.collect()
+
         # Persist backend provenance metadata inside mir/ for .mvibe.zip reproducibility
         provenance = {
             "mir_runner": self.name,
@@ -134,6 +147,8 @@ class LocalPythonMIRRunner:
             "transcription_backend": transcription.backend_used,
             "vocal_presence_score": stems.vocal_presence_score,
             "has_vocals": vocal_analysis.present,
+            "arrangement_source": arrangement.source,
+            "arrangement_roles": arrangement.detected_roles,
             "musicxml": transcription.musicxml_path.name,
         }
         (work_dir / "mir" / "mir_backends.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")
@@ -158,4 +173,5 @@ class LocalPythonMIRRunner:
             harmony=harmony,
             key_regions=key_regions,
             vocal_analysis=vocal_analysis,
+            arrangement=arrangement,
         )

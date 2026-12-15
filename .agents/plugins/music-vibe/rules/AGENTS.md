@@ -8,6 +8,9 @@ When authoring music theory essays, video storyboards, or Q&A chord comparisons 
    - A bar can contain several chords (`beat`, `duration_beats`); describe beat-level changes ("G on beat 1, D/F# on beat 3") and skip `is_continuation` entries, which only re-state a held chord.
    - Use each chord's `key_context` (and `key_regions`) as its local key; describe modulations, secondary dominants (`secondary_target`, e.g. `V7/V`) and inversions (`V⁶`, slash bass) exactly as recorded.
    - Hedge any fact whose `confidence` is below ~0.4 (global key, key region, meter, downbeat, or chord) — e.g. "likely", "sounds like" — and never build a central argument on it.
+   - When the project comes from a symbolic score (MusicXML/MXL/MIDI, standalone or paired with audio), `tracks` may contain multiple polyphonic instrument parts (`vocal`, `piano`, `guitar`, `bass`, `drums`) — use them for voicing/instrument observations rather than assuming a single monophonic lead.
+   - Use `arrangement` (`energy_arc`, per-section `active_layers`/`entered_layers`/`exited_layers`/`texture`/`layer_roles`) and `category: "arrangement"` findings to ground instrumentation, breakdown, climax, and register-spacing commentary.
+   - Use `sections[].form_letter`/`phrase_structure`/`cadence_type`, `motifs`, `progressions[].loop_count`, and note-level `chord_relation` (true chord/guide tones vs `suspension`, `passing_tone`, `neighbor_tone`, `appoggiatura`, `anticipation`) for form, motivic development, and melodic craft analysis.
 3. **Vocal Performance Inclusion**: Whenever `vocal_analysis.present` is `true` (e.g., Modern Pop or vocal Jazz), include a dedicated **Vocal Performance Analysis** section in the essay and vocal callouts/visual focus segments in the video storyboard. Skip vocal commentary on pure instrumental tracks.
 4. **4K Play-Through Storyboard Discipline**:
    - Default `video_config.resolution` to `"3840x2160"`.

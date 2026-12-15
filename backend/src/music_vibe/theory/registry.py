@@ -142,6 +142,7 @@ class VocalPerformancePass:
 
 def create_default_analyzer_registry() -> AnalyzerRegistry:
     from music_vibe.theory.analyzers import (
+        ArrangementPass,
         FunctionalHarmonyPass,
         JazzHarmonyPass,
         KeyCenterModulationPass,
@@ -151,6 +152,7 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
         NeoSoulVoicingPass,
         ProgressionPatternPass,
     )
+    from music_vibe.theory.composition import FormPhrasePass, MotifPass
 
     registry = AnalyzerRegistry()
     registry.register(KeyModePass())
@@ -161,6 +163,9 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
     registry.register(NeoSoulVoicingPass())
     registry.register(ProgressionPatternPass())
     registry.register(MelodicContourPass())
+    registry.register(MotifPass())
+    registry.register(FormPhrasePass())
+    registry.register(ArrangementPass())
     registry.register(VocalPerformancePass())
     return registry
 

@@ -7,7 +7,7 @@ import importlib.util
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -30,6 +30,8 @@ class StemBundle:
     has_vocals: bool
     vocal_presence_score: float
     has_guitar: bool = False
+    # All separated stems retained by role (e.g. vocals/drums/bass/guitar/piano/other for htdemucs_6s)
+    stem_paths: dict[str, Path] = field(default_factory=dict)
 
 
 def _butter_filter(
@@ -116,6 +118,7 @@ class DemucsStemRunner:
         drums_path = track_dir / "drums.wav"
         other_path = track_dir / "other.wav"
         guitar_path = track_dir / "guitar.wav"
+        piano_path = track_dir / "piano.wav"
 
         y_voc, sr = librosa.load(str(vocals_path), sr=prepared.sample_rate, mono=True)
         y_full, _ = librosa.load(str(prepared.mono_path), sr=prepared.sample_rate, mono=True)
@@ -125,6 +128,18 @@ class DemucsStemRunner:
         if guitar_path.exists():
             y_gtr, _ = librosa.load(str(guitar_path), sr=prepared.sample_rate, mono=True)
             has_guitar = float(np.sqrt(np.mean(y_gtr**2))) > 0.02
+
+        stem_paths: dict[str, Path] = {}
+        for role_key, path in (
+            ("vocals", vocals_path),
+            ("drums", drums_path),
+            ("bass", bass_path),
+            ("guitar", guitar_path),
+            ("piano", piano_path),
+            ("other", other_path),
+        ):
+            if path.exists():
+                stem_paths[role_key] = path
 
         gc.collect()
         return StemBundle(
@@ -136,6 +151,7 @@ class DemucsStemRunner:
             has_vocals=has_vocals,
             vocal_presence_score=vocal_score,
             has_guitar=has_guitar,
+            stem_paths=stem_paths,
         )
 
 
@@ -198,6 +214,12 @@ class LightweightHPSSStemRunner:
             has_vocals=has_vocals,
             vocal_presence_score=vocal_score,
             has_guitar=has_guitar,
+            stem_paths={
+                "vocals": vocals_path,
+                "harmony": harmony_path,
+                "bass": bass_path,
+                "drums": drums_path,
+            },
         )
 
 

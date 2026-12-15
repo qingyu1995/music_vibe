@@ -15,6 +15,7 @@ class ProjectWorkspace:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.audio_dir = root / "audio"
+        self.score_dir = root / "score"
         self.mir_dir = root / "mir"
         self.raw_ir_path = self.mir_dir / "raw_analysis.json"
         self.analysis_path = root / "analysis.json"
@@ -25,6 +26,7 @@ class ProjectWorkspace:
     def ensure_dirs(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         self.audio_dir.mkdir(parents=True, exist_ok=True)
+        self.score_dir.mkdir(parents=True, exist_ok=True)
         self.mir_dir.mkdir(parents=True, exist_ok=True)
 
     def save_audio(self, filename: str, content: bytes) -> Path:
@@ -38,6 +40,19 @@ class ProjectWorkspace:
         if not filename:
             return None
         path = self.audio_dir / Path(filename).name
+        return path if path.exists() else None
+
+    def save_score(self, filename: str, content: bytes) -> Path:
+        self.ensure_dirs()
+        safe_name = Path(filename).name
+        dest = self.score_dir / safe_name
+        dest.write_bytes(content)
+        return dest
+
+    def get_score_path(self, filename: str | None) -> Path | None:
+        if not filename:
+            return None
+        path = self.score_dir / Path(filename).name
         return path if path.exists() else None
 
     def save_raw_ir(self, ir: MusicalIR) -> None:
@@ -138,7 +153,10 @@ class ProjectWorkspace:
             content = status.model_dump_json(indent=2)
         else:
             content = json.dumps(status, indent=2)
-        (self.video_dir / "render_status.json").write_text(content, encoding="utf-8")
+        dest = self.video_dir / "render_status.json"
+        tmp = self.video_dir / f".render_status.{id(status)}.tmp"
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(dest)
 
     def load_render_status(self) -> dict | None:
         p = self.video_dir / "render_status.json"

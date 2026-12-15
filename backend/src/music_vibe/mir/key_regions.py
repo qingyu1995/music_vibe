@@ -39,18 +39,15 @@ def _spell(pc: int, prefer_flats: bool) -> str:
     return (PC_FLATS if use_flats else PC_SHARPS)[pc % 12]
 
 
-def estimate_key_regions(
+def estimate_key_regions_from_measure_chroma(
     measures: list[MeasureInfo],
-    chroma_harm: np.ndarray,
-    chroma_bass: np.ndarray,
+    dists: np.ndarray,
     *,
-    sr: int,
-    hop_length: int,
     global_key: KeyInfo,
     chords: list[ChordEvent],
     prefer_flats: bool = False,
 ) -> list[KeyRegion]:
-    """Return contiguous key regions covering every measure (one region when no modulation)."""
+    """Return contiguous key regions covering every measure from per-measure 12-d PC distributions."""
     from music_vibe.mir.chords import KS_MAJOR, KS_MINOR, _refine_key_with_cadences
 
     if not measures:
@@ -72,19 +69,6 @@ def estimate_key_regions(
     n_bars = len(measures)
     if n_bars < 2 * MIN_REGION_BARS:
         return whole_song_region()
-
-    # Per-measure pitch-class distributions (harmony + bass)
-    dists = np.zeros((n_bars, 12))
-    for i, m in enumerate(measures):
-        f0 = int(librosa.time_to_frames(m.start_sec, sr=sr, hop_length=hop_length))
-        f1 = max(f0 + 1, int(librosa.time_to_frames(m.end_sec, sr=sr, hop_length=hop_length)))
-        f0 = min(f0, chroma_harm.shape[1] - 1)
-        f1 = min(f1, chroma_harm.shape[1])
-        h = np.mean(chroma_harm[:, f0:f1], axis=1) if f1 > f0 else np.zeros(12)
-        b = np.mean(chroma_bass[:, f0:f1], axis=1) if f1 > f0 and f0 < chroma_bass.shape[1] else np.zeros(12)
-        hn = h / max(float(np.linalg.norm(h)), 1e-8)
-        bn = b / max(float(np.linalg.norm(b)), 1e-8)
-        dists[i] = 0.68 * hn + 0.32 * bn
 
     states = _key_states()
     profiles = [np.roll(KS_MAJOR if mode == "major" else KS_MINOR, pc) for pc, mode in states]
@@ -206,3 +190,38 @@ def estimate_key_regions(
         # No modulation: the single region is the (cadence-refined) global key by definition
         return whole_song_region()
     return out
+
+
+def estimate_key_regions(
+    measures: list[MeasureInfo],
+    chroma_harm: np.ndarray,
+    chroma_bass: np.ndarray,
+    *,
+    sr: int,
+    hop_length: int,
+    global_key: KeyInfo,
+    chords: list[ChordEvent],
+    prefer_flats: bool = False,
+) -> list[KeyRegion]:
+    """Return contiguous key regions covering every measure (one region when no modulation)."""
+    if not measures:
+        return []
+    n_bars = len(measures)
+    dists = np.zeros((n_bars, 12))
+    for i, m in enumerate(measures):
+        f0 = int(librosa.time_to_frames(m.start_sec, sr=sr, hop_length=hop_length))
+        f1 = max(f0 + 1, int(librosa.time_to_frames(m.end_sec, sr=sr, hop_length=hop_length)))
+        f0 = min(f0, chroma_harm.shape[1] - 1)
+        f1 = min(f1, chroma_harm.shape[1])
+        h = np.mean(chroma_harm[:, f0:f1], axis=1) if f1 > f0 else np.zeros(12)
+        b = np.mean(chroma_bass[:, f0:f1], axis=1) if f1 > f0 and f0 < chroma_bass.shape[1] else np.zeros(12)
+        hn = h / max(float(np.linalg.norm(h)), 1e-8)
+        bn = b / max(float(np.linalg.norm(b)), 1e-8)
+        dists[i] = 0.68 * hn + 0.32 * bn
+    return estimate_key_regions_from_measure_chroma(
+        measures,
+        dists,
+        global_key=global_key,
+        chords=chords,
+        prefer_flats=prefer_flats,
+    )

@@ -27,6 +27,7 @@ export interface HealthInfo {
     muscriptor: boolean;
     basic_pitch: boolean;
   };
+  supported_symbolic_formats?: string[];
   max_concurrent_jobs: number;
   registered_profiles: string[];
   registered_analyzers: string[];
@@ -50,6 +51,7 @@ export interface ProjectRecord {
   id: string;
   title: string;
   audio_filename: string | null;
+  score_filename?: string | null;
   genre_profile: string;
   ai_mode: string;
   language?: "en" | "zh";
@@ -106,6 +108,8 @@ export interface ProgressionInfo {
   measure_range: [number, number];
   roman_sequence: string[];
   chord_ids: string[];
+  loop_count?: number;
+  pattern_length?: number | null;
 }
 
 export interface SectionInfo {
@@ -116,6 +120,27 @@ export interface SectionInfo {
   start_sec: number;
   end_sec: number;
   recommended_visual_focus: VisualFocusMode;
+  form_letter?: string;
+  phrase_structure?: string | null;
+  cadence_type?: string | null;
+  repeats_section_id?: string | null;
+}
+
+export interface MotifOccurrence {
+  measure_range: [number, number];
+  start_sec: number;
+  end_sec: number;
+  variation: "exact" | "transposed" | "sequence" | "inversion" | "rhythmic_variation";
+  transpose_semitones: number;
+}
+
+export interface MotifInfo {
+  id: string;
+  label: string;
+  intervals: number[];
+  rhythm_ratios: number[];
+  pitch_names: string[];
+  occurrences: MotifOccurrence[];
 }
 
 export interface NoteEvent {
@@ -150,6 +175,43 @@ export interface VocalAnalysis {
   }>;
 }
 
+export interface InstrumentLayerSummary {
+  role: string;
+  instrument: string;
+  source?: "symbolic" | "audio_stem" | "hybrid";
+  active: boolean;
+  activity_ratio: number;
+  energy_db?: number | null;
+  note_density_per_bar?: number | null;
+  onset_density_per_bar?: number | null;
+  polyphony_avg?: number | null;
+  register_low?: string | null;
+  register_high?: string | null;
+  spectral_centroid_hz?: number | null;
+  pattern_role?: string;
+}
+
+export interface SectionArrangement {
+  section_id: string;
+  section_label: string;
+  measure_range: [number, number];
+  time_range: [number, number];
+  active_layers: string[];
+  entered_layers: string[];
+  exited_layers: string[];
+  density_score: number;
+  texture: "sparse" | "medium" | "dense" | "breakdown" | "climax";
+  layers: InstrumentLayerSummary[];
+}
+
+export interface ArrangementAnalysis {
+  source: "none" | "audio_stems" | "symbolic_tracks" | "hybrid";
+  detected_roles: string[];
+  layers_overall: InstrumentLayerSummary[];
+  sections: SectionArrangement[];
+  energy_arc: number[];
+}
+
 export interface MusicalIR {
   schema_version: string;
   metadata: {
@@ -172,9 +234,11 @@ export interface MusicalIR {
   key_regions?: KeyRegion[];
   sections: SectionInfo[];
   progressions: ProgressionInfo[];
+  motifs?: MotifInfo[];
   harmony: ChordEvent[];
   tracks: Array<{ id: string; role: string; instrument: string; notes: NoteEvent[] }>;
   vocal_analysis: VocalAnalysis;
+  arrangement?: ArrangementAnalysis;
   theory_findings: Array<{
     id: string;
     category: string;

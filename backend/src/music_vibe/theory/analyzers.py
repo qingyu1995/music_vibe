@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from music_vibe.theory.ir import (
     ChordEvent,
     KeyInfo,
     MusicalIR,
+    NoteEvent,
     ProgressionInfo,
     TheoryFinding,
 )
@@ -696,81 +697,244 @@ class JazzHarmonyPass:
 
 
 class ProgressionPatternPass:
-    """Recognizes recurring Pop loops and Jazz turnarounds across chord events."""
+    """Recognizes variable-length harmonic loops (2/3/4/6/8 chords) and phase-independent patterns."""
 
     id = "progression_pattern"
     depends_on: tuple[str, ...] = ("functional_harmony",)
 
+    _EXACT_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("I", "V", "vi", "iii", "IV", "I", "IV", "V"), "Pachelbel Canon Progression (I–V–vi–iii–IV–I–IV–V)"),
+        (("I", "vi", "ii", "V"), "Rhythm Changes Turnaround (I–vi–ii–V)"),
+        (("iii", "vi", "ii", "V"), "Extended Jazz Turnaround (iii–vi–ii–V)"),
+        (("I", "V", "vi", "IV"), "Pop Axis Loop (I–V–vi–IV)"),
+        (("vi", "IV", "I", "V"), "Pop Cycle (vi–IV–I–V)"),
+        (("I", "vi", "IV", "V"), "Classic 50s Progression (I–vi–IV–V)"),
+        (("IV", "V", "iii", "vi"), "Royal Road Progression (IV–V–iii–vi)"),
+        (("i", "bVII", "bVI", "V"), "Andalusian Cadence (i–bVII–bVI–V)"),
+        (("i", "VII", "VI", "V"), "Andalusian Cadence (i–bVII–bVI–V)"),
+        (("vi", "ii", "V", "I"), "Circle-of-Fifths Turnaround (vi–ii–V–I)"),
+        (("ii", "V", "I"), "Jazz ii–V–I Turnaround"),
+        (("ii", "V", "i"), "Minor ii–V–i Turnaround"),
+        (("bVI", "bVII", "I"), "Aeolian Cadence (bVI–bVII–I)"),
+        (("iv", "bVII", "I"), "Backdoor Cadence (iv–bVII–I)"),
+    )
+
+    _VAMP_NAMES: ClassVar[dict[tuple[str, str], str]] = {
+        ("i", "IV"): "Dorian Vamp (i–IV)",
+        ("ii", "V"): "Two-Chord ii–V Vamp",
+        ("I", "bVII"): "Mixolydian Shuttle (I–bVII)",
+        ("i", "bVII"): "Aeolian Shuttle (i–bVII)",
+        ("I", "IV"): "Tonic–Subdominant Vamp (I–IV)",
+        ("vi", "IV"): "Pop Two-Chord Vamp (vi–IV)",
+        ("IV", "V"): "Subdominant–Dominant Shuttle (IV–V)",
+    }
+
     def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
-        return len(ir.harmonic_events()) >= 3
+        return len(ir.harmonic_events()) >= 2
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
         ir.progressions = []
-        added = 0
+        ir.theory_findings = [f for f in ir.theory_findings if f.type != "recognized_progression"]
         events = ir.harmonic_events()
+        if not events:
+            return PassResult(pass_id=self.id, findings_added=0)
 
-        for start in range(0, len(events), 4):
-            chunk = events[start : start + 4]
-            if len(chunk) < 2:
-                continue
-            romans = [c.roman_numeral or c.symbol for c in chunk]
-            bases = [_base_roman(r) for r in romans]
-            label = self._classify_pattern(bases, chunk, profile.id)
-            prog_id = f"prog_{start // 4 + 1}"
-            ir.progressions.append(
-                ProgressionInfo(
-                    id=prog_id,
-                    label=label,
-                    measure_range=(chunk[0].measure, chunk[-1].measure),
-                    roman_sequence=romans,
-                    chord_ids=[c.id for c in chunk],
-                )
-            )
-            for idx, chord in enumerate(chunk):
-                chord.progression_id = prog_id
-                chord.progression_index = idx
-            added += 1
+        romans = [c.roman_numeral or c.symbol for c in events]
+        bases = [_base_roman(r) for r in romans]
+        sec_starts = {s.start_measure for s in ir.sections}
+        n = len(events)
 
-        if added > 0:
-            first = ir.progressions[0]
-            first_chords = [c for c in events if c.progression_id == first.id]
-            if first_chords:
-                ir.theory_findings.append(
-                    TheoryFinding(
-                        id=f"find_prog_{first.id}",
-                        category="harmony",
-                        type="recognized_progression",
-                        importance=0.86,
-                        measure_range=first.measure_range,
-                        time_range=(first_chords[0].start_sec, first_chords[-1].end_sec),
-                        recommended_visual_focus="chord_voicing",
-                        summary=f"Detected {first.label} ({' → '.join(first.roman_sequence)}).",
-                        evidence={"roman_sequence": first.roman_sequence, "chords": [c.symbol for c in first_chords]},
+        pos = 0
+        prog_num = 0
+        while pos < n:
+            matched = self._match_at(pos, bases, romans, events, profile.id)
+            if matched is not None:
+                label, cell_len, loop_count = matched
+                span_end = pos + cell_len * loop_count
+                span_events = events[pos:span_end]
+                cell_romans = romans[pos : pos + cell_len]
+                prog_num += 1
+                prog_id = f"prog_{prog_num}"
+                display_label = f"{label} ×{loop_count}" if loop_count > 1 else label
+                ir.progressions.append(
+                    ProgressionInfo(
+                        id=prog_id,
+                        label=display_label,
+                        measure_range=(span_events[0].measure, span_events[-1].measure),
+                        roman_sequence=cell_romans,
+                        chord_ids=[c.id for c in span_events],
+                        loop_count=loop_count,
+                        pattern_length=cell_len,
                     )
                 )
+                for idx, chord in enumerate(span_events):
+                    chord.progression_id = prog_id
+                    chord.progression_index = idx % cell_len
+                pos = span_end
+                continue
+
+            # No named pattern or repeating loop starts at `pos`: look ahead up to 3 chords so an
+            # intro/pickup chord doesn't throw a real loop out of phase!
+            end = min(n, pos + 4)
+            for look in range(pos + 1, min(n, pos + 4)):
+                if self._match_at(look, bases, romans, events, profile.id) is not None:
+                    end = look
+                    break
+                if events[look].measure in sec_starts and look - pos >= 2:
+                    end = look
+                    break
+
+            chunk = events[pos:end]
+            if len(chunk) >= 2 or not ir.progressions:
+                chunk_bases = bases[pos:end]
+                label = self._classify_fallback(chunk_bases, chunk, profile.id)
+                prog_num += 1
+                prog_id = f"prog_{prog_num}"
+                ir.progressions.append(
+                    ProgressionInfo(
+                        id=prog_id,
+                        label=label,
+                        measure_range=(chunk[0].measure, chunk[-1].measure),
+                        roman_sequence=romans[pos:end],
+                        chord_ids=[c.id for c in chunk],
+                        loop_count=1,
+                        pattern_length=len(chunk),
+                    )
+                )
+                for idx, chord in enumerate(chunk):
+                    chord.progression_id = prog_id
+                    chord.progression_index = idx
+            pos = end
+
+        # Emit recognized_progression findings (preferring named/looping progressions, up to 2 distinct)
+        findings_added = 0
+        seen_labels: set[str] = set()
+        generic_labels = {"Harmonic Phrase", "Jazz Harmonic Phrase"}
+        ranked = sorted(
+            ir.progressions,
+            key=lambda p: (
+                0 if p.label.split(" ×")[0] not in generic_labels else 1,
+                -p.loop_count,
+                p.measure_range[0],
+            ),
+        )
+        for prog in ranked:
+            base_lbl = prog.label.split(" ×")[0]
+            if base_lbl in seen_labels:
+                continue
+            if findings_added >= 1 and base_lbl in generic_labels:
+                continue
+            prog_chords = [c for c in events if c.progression_id == prog.id]
+            if not prog_chords:
+                continue
+            ir.theory_findings.append(
+                TheoryFinding(
+                    id=f"find_prog_{prog.id}",
+                    category="harmony",
+                    type="recognized_progression",
+                    importance=0.88 if prog.loop_count > 1 else 0.86,
+                    measure_range=prog.measure_range,
+                    time_range=(prog_chords[0].start_sec, prog_chords[-1].end_sec),
+                    recommended_visual_focus="chord_voicing",
+                    summary=f"Detected {prog.label} ({' → '.join(prog.roman_sequence)}).",
+                    evidence={
+                        "roman_sequence": prog.roman_sequence,
+                        "loop_count": prog.loop_count,
+                        "pattern_length": prog.pattern_length,
+                        "chords": [c.symbol for c in prog_chords[:8]],
+                    },
+                )
+            )
+            seen_labels.add(base_lbl)
+            findings_added += 1
+            if findings_added >= 2:
+                break
+
         _sync_continuations(ir)
-        return PassResult(pass_id=self.id, findings_added=added)
+        return PassResult(pass_id=self.id, findings_added=findings_added)
+
+    @classmethod
+    def _count_repeats(cls, pos: int, cell_len: int, bases: list[str]) -> int:
+        cell = bases[pos : pos + cell_len]
+        if len(cell) < cell_len or len(set(cell)) < 2:
+            return 1
+        reps = 1
+        while pos + (reps + 1) * cell_len <= len(bases):
+            if bases[pos + reps * cell_len : pos + (reps + 1) * cell_len] == cell:
+                reps += 1
+            else:
+                break
+        return reps
+
+    @classmethod
+    def _named_label_for_cell(
+        cls,
+        cell_bases: list[str],
+        cell_events: list[ChordEvent],
+        profile_id: str,
+    ) -> str | None:
+        tags = {tag for c in cell_events for tag in c.jazz_tags}
+        if len(cell_bases) == 4 and "tritone_sub" in tags and "ii-V-I" in tags:
+            return "Jazz ii–V–I with Tritone Sub"
+        tup = tuple(cell_bases)
+        for pat, label in cls._EXACT_PATTERNS:
+            if tup == pat:
+                return label
+        if len(cell_bases) == 2 and tup in cls._VAMP_NAMES:
+            return cls._VAMP_NAMES[tup]
+        if len(cell_bases) in {3, 4} and "iv" in cell_bases and ("IV" in cell_bases or "I" in cell_bases):
+            return "Pop Borrowed Minor-Plagal Turn"
+        return None
+
+    @classmethod
+    def _match_at(
+        cls,
+        pos: int,
+        bases: list[str],
+        romans: list[str],
+        events: list[ChordEvent],
+        profile_id: str,
+    ) -> tuple[str, int, int] | None:
+        n = len(bases)
+
+        # 1) Prefer repeating loops of length L in (2, 3, 4, 6, 8) (shortest repeating cell wins,
+        # except check 4 before 2 when a 4-chord pattern is named so e.g. I-V-I-V doesn't override).
+        for cell_len in (2, 3, 4, 6, 8):
+            if pos + 2 * cell_len > n:
+                continue
+            reps = cls._count_repeats(pos, cell_len, bases)
+            if reps >= 2:
+                cell_bases = bases[pos : pos + cell_len]
+                cell_events = events[pos : pos + cell_len]
+                named = cls._named_label_for_cell(cell_bases, cell_events, profile_id)
+                if named is None:
+                    cell_str = "–".join(romans[pos : pos + cell_len])
+                    named = (
+                        f"Two-Chord Vamp ({cell_str})"
+                        if cell_len == 2
+                        else f"Repeating {cell_len}-Chord Loop ({cell_str})"
+                    )
+                return named, cell_len, reps
+
+        # 2) Non-repeating named progressions (longest specific pattern first: 8, 4, 3)
+        for cell_len in (8, 4, 3):
+            if pos + cell_len > n:
+                continue
+            cell_bases = bases[pos : pos + cell_len]
+            cell_events = events[pos : pos + cell_len]
+            named = cls._named_label_for_cell(cell_bases, cell_events, profile_id)
+            if named is not None:
+                return named, cell_len, 1
+
+        return None
 
     @staticmethod
-    def _classify_pattern(bases: list[str], chunk: list[ChordEvent], profile_id: str) -> str:
-        joined = "-".join(bases)
+    def _classify_fallback(bases: list[str], chunk: list[ChordEvent], profile_id: str) -> str:
         tags = {tag for c in chunk for tag in c.jazz_tags}
         if "tritone_sub" in tags and "ii-V-I" in tags:
             return "Jazz ii–V–I with Tritone Sub"
-        if "ii-V-I" in tags or joined.startswith("ii-V-I"):
+        if "ii-V-I" in tags:
             return "Jazz ii–V–I Turnaround"
-        if bases[:4] == ["I", "vi", "ii", "V"]:
-            return "Rhythm Changes Turnaround (I–vi–ii–V)"
-        if bases[:4] == ["iii", "vi", "ii", "V"]:
-            return "Extended Jazz Turnaround (iii–vi–ii–V)"
-        if bases[:4] == ["I", "V", "vi", "IV"]:
-            return "Pop Axis Loop (I–V–vi–IV)"
-        if bases[:4] == ["vi", "IV", "I", "V"]:
-            return "Pop Cycle (vi–IV–I–V)"
-        if bases[:4] == ["I", "vi", "IV", "V"]:
-            return "Classic 50s Progression (I–vi–IV–V)"
-        if bases[:4] == ["IV", "V", "iii", "vi"]:
-            return "Royal Road Progression (IV–V–iii–vi)"
         if "iv" in bases and ("IV" in bases or "I" in bases):
             return "Pop Borrowed Minor-Plagal Turn"
         if "bVI" in bases and "bVII" in bases:
@@ -779,13 +943,31 @@ class ProgressionPatternPass:
 
 
 class MelodicContourPass:
-    """Tags melody notes as chord tones, guide tones, or color tensions and summarizes contour."""
+    """Judges melody notes against each chord's actual pitch classes and classifies non-chord tones."""
 
     id = "melodic_contour"
     depends_on: tuple[str, ...] = ("functional_harmony",)
 
     def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
-        return any(len(t.notes) > 0 for t in ir.tracks)
+        return any(len(t.notes) > 0 and t.role != "drums" for t in ir.tracks)
+
+    @staticmethod
+    def _real_chord_pcs(chord: ChordEvent) -> tuple[set[int], set[int]]:
+        """Return `(actual_pcs, actual_intervals_mod12)` for the active chord."""
+        root_pc = TONIC_TO_PC.get(chord.root, 0)
+        intervals: set[int] = {iv % 12 for iv in QUALITY_INTERVALS.get(chord.quality, (0, 4, 7))}
+        pcs: set[int] = {(root_pc + iv) % 12 for iv in intervals}
+        for pc_name in chord.pitch_classes:
+            pc = TONIC_TO_PC.get(pc_name)
+            if pc is not None:
+                pcs.add(pc)
+                intervals.add((pc - root_pc) % 12)
+        if chord.bass:
+            b_pc = TONIC_TO_PC.get(chord.bass)
+            if b_pc is not None:
+                pcs.add(b_pc)
+                intervals.add((b_pc - root_pc) % 12)
+        return pcs, intervals
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
         changes = sorted(ir.harmony, key=lambda c: c.start_sec)
@@ -800,36 +982,114 @@ class MelodicContourPass:
             if active is None:
                 active = next((c for c in changes if c.measure == measure), None)
             return active
+
+        def is_chord_tone_of(midi: int, chord: ChordEvent | None) -> bool:
+            if chord is None:
+                return False
+            pcs, _ = self._real_chord_pcs(chord)
+            return (midi % 12) in pcs
+
         chord_tone_count = 0
         tension_count = 0
+        nct_counts: dict[str, int] = {}
         total_notes = 0
+        beat_sec = 60.0 / max(ir.metadata.bpm_global, 40.0)
+        max_neighbor_gap = beat_sec * 2.5
 
         for track in ir.tracks:
-            for note in track.notes:
+            if track.role == "drums":
+                continue
+            ordered = sorted(track.notes, key=lambda n: (n.start_sec, -n.midi))
+            # Build onset-grouped melodic spine (top voice per onset) for NCT context on polyphonic tracks
+            spine: list[tuple[float, NoteEvent]] = []
+            for n in ordered:
+                if not spine or abs(n.start_sec - spine[-1][0]) > 0.03:
+                    spine.append((n.start_sec, n))
+            spine_idx_by_id = {n.id: idx for idx, (_, n) in enumerate(spine)}
+
+            for note in ordered:
                 total_notes += 1
                 chord = chord_at(note.start_sec, note.measure)
                 if not chord:
                     continue
                 root_pc = TONIC_TO_PC.get(chord.root, 0)
+                pcs, real_intervals = self._real_chord_pcs(chord)
                 interval = (note.midi - root_pc) % 12
-                if interval in {3, 4, 10, 11}:
-                    note.chord_relation = "guide_tone"
-                    chord_tone_count += 1
-                elif interval in {0, 7}:
-                    note.chord_relation = "chord_tone"
-                    chord_tone_count += 1
-                elif interval in {2, 5, 6, 9}:
-                    note.chord_relation = "color_tension"
-                    tension_count += 1
-                else:
-                    note.chord_relation = "passing_tone"
 
-        if total_notes >= 4:
-            lead = ir.tracks[0].notes
+                if (note.midi % 12) in pcs:
+                    if interval in {3, 4, 10, 11} and interval in real_intervals:
+                        note.chord_relation = "guide_tone"
+                    elif interval in {0, 5, 6, 7, 8} and interval in real_intervals:
+                        note.chord_relation = "chord_tone"
+                    else:
+                        note.chord_relation = "chord_extension"
+                    chord_tone_count += 1
+                    continue
+
+                # True non-chord tone: classify using previous & next melodic notes
+                s_idx = spine_idx_by_id.get(note.id)
+                prev_n = spine[s_idx - 1][1] if (s_idx is not None and s_idx > 0) else None
+                next_n = spine[s_idx + 1][1] if (s_idx is not None and s_idx + 1 < len(spine)) else None
+                if prev_n is not None and (note.start_sec - prev_n.end_sec) > max_neighbor_gap:
+                    prev_n = None
+                if next_n is not None and (next_n.start_sec - note.end_sec) > max_neighbor_gap:
+                    next_n = None
+
+                next_chord = chord_at(next_n.start_sec, next_n.measure) if next_n else None
+                next_is_ct = is_chord_tone_of(next_n.midi, chord) if next_n else False
+                next_is_next_ct = is_chord_tone_of(next_n.midi, next_chord) if next_n else False
+
+                step_in = (note.midi - prev_n.midi) if prev_n is not None else None
+                step_out = (next_n.midi - note.midi) if next_n is not None else None
+                in_step = step_in is not None and 1 <= abs(step_in) <= 2
+                out_step = step_out is not None and 1 <= abs(step_out) <= 2
+
+                if prev_n is not None and step_in == 0 and step_out is not None and -2 <= step_out <= -1 and next_is_ct:
+                    relation = "suspension"
+                elif (
+                    next_n is not None
+                    and step_out == 0
+                    and next_chord is not None
+                    and next_chord.id != chord.id
+                    and next_is_next_ct
+                ):
+                    relation = "anticipation"
+                elif in_step and out_step and step_in is not None and step_out is not None and (step_in * step_out > 0):
+                    relation = "passing_tone"
+                elif in_step and out_step and prev_n is not None and next_n is not None and prev_n.midi == next_n.midi:
+                    relation = "neighbor_tone"
+                elif (step_in is None or abs(step_in) >= 3) and out_step and next_is_ct:
+                    relation = "appoggiatura"
+                elif (
+                    in_step
+                    and step_in is not None
+                    and step_out is not None
+                    and abs(step_out) >= 3
+                    and (step_in * step_out < 0)
+                ):
+                    relation = "escape_tone"
+                elif interval in {2, 5, 6, 9}:
+                    relation = "color_tension"
+                else:
+                    relation = "chromatic_non_chord_tone"
+
+                note.chord_relation = relation
+                nct_counts[relation] = nct_counts.get(relation, 0) + 1
+                if relation == "color_tension":
+                    tension_count += 1
+
+        lead_track = next((t for t in ir.tracks if t.role != "drums" and t.notes), None)
+        if total_notes >= 4 and lead_track is not None:
+            lead = lead_track.notes
             low_midi = min(n.midi for n in lead)
             high_midi = max(n.midi for n in lead)
             span_semis = high_midi - low_midi
             ct_pct = round(100.0 * chord_tone_count / max(total_notes, 1))
+            nct_detail = ", ".join(
+                f"{cnt} {k.replace('_', ' ')}{'s' if cnt > 1 else ''}"
+                for k, cnt in sorted(nct_counts.items(), key=lambda kv: -kv[1])[:3]
+            )
+            ir.theory_findings = [f for f in ir.theory_findings if f.id != "find_mel_contour"]
             ir.theory_findings.append(
                 TheoryFinding(
                     id="find_mel_contour",
@@ -840,13 +1100,14 @@ class MelodicContourPass:
                     time_range=(lead[0].start_sec, lead[-1].end_sec),
                     recommended_visual_focus="melody_contour",
                     summary=(
-                        f"Lead line spans {span_semis} semitones with {ct_pct}% chord/guide-tone targeting "
-                        f"and {tension_count} color-tension accents."
+                        f"Lead line spans {span_semis} semitones with {ct_pct}% true chord/guide-tone targeting"
+                        + (f" and non-chord ornamentation ({nct_detail})." if nct_detail else ".")
                     ),
                     evidence={
                         "span_semitones": span_semis,
                         "chord_tone_pct": ct_pct,
                         "tension_notes": tension_count,
+                        "nct_counts": nct_counts,
                     },
                 )
             )
@@ -929,3 +1190,202 @@ class NeoSoulVoicingPass:
                 break
 
         return PassResult(pass_id=self.id, findings_added=added)
+
+
+class ArrangementPass:
+    """Analyzes per-section instrumentation, entries/dropouts, energy arc, and register spacing."""
+
+    id = "arrangement"
+    depends_on: tuple[str, ...] = ("key_mode",)
+
+    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
+        return bool(ir.arrangement.sections) or (
+            any(len(t.notes) > 0 for t in ir.tracks) and bool(ir.sections or ir.timeline.measures)
+        )
+
+    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
+        if not ir.arrangement.sections and any(len(t.notes) > 0 for t in ir.tracks):
+            from music_vibe.mir.arrangement import extract_arrangement_from_tracks
+
+            ir.arrangement = extract_arrangement_from_tracks(
+                ir.tracks, ir.sections, ir.timeline.measures
+            )
+
+        arr = ir.arrangement
+        if not arr.sections:
+            return PassResult(pass_id=self.id, skipped=True, reason="No arrangement sections")
+
+        existing_ids = {f.id for f in ir.theory_findings}
+        added = 0
+
+        def add_finding(finding: TheoryFinding) -> None:
+            nonlocal added
+            if finding.id not in existing_ids:
+                ir.theory_findings.append(finding)
+                existing_ids.add(finding.id)
+                added += 1
+
+        # 1) Section entries, breakdowns, and climax
+        for idx, sec in enumerate(arr.sections):
+            prev = arr.sections[idx - 1] if idx > 0 else None
+
+            if sec.entered_layers:
+                joined = ", ".join(sec.entered_layers)
+                delta = round(sec.density_score - (prev.density_score if prev else 0.0), 2)
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_entry_{sec.section_id}",
+                        category="arrangement",
+                        type="instrument_entry",
+                        importance=0.84 if len(sec.entered_layers) >= 2 else 0.76,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} builds texture as {joined} "
+                            f"{'enter' if len(sec.entered_layers) > 1 else 'enters'} "
+                            f"(active: {', '.join(sec.active_layers)}; density {sec.density_score:.2f}"
+                            + (f", {delta:+.2f}" if prev else "")
+                            + ")."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "entered_layers": sec.entered_layers,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                            "texture": sec.texture,
+                        },
+                    )
+                )
+
+            if sec.texture == "breakdown" or len(sec.exited_layers) >= 2:
+                dropped = ", ".join(sec.exited_layers) if sec.exited_layers else "multiple layers"
+                remaining = ", ".join(sec.active_layers) if sec.active_layers else "minimal backing"
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_breakdown_{sec.section_id}",
+                        category="arrangement",
+                        type="texture_breakdown",
+                        importance=0.86,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} creates dynamic contrast by pulling out {dropped}, "
+                            f"leaving {remaining} (density {sec.density_score:.2f})."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "exited_layers": sec.exited_layers,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                        },
+                    )
+                )
+
+            if sec.texture == "climax":
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_climax_{sec.section_id}",
+                        category="arrangement",
+                        type="arrangement_climax",
+                        importance=0.88,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} reaches the arrangement peak (density {sec.density_score:.2f}) "
+                            f"with full instrumentation: {', '.join(sec.active_layers)}."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                            "energy_arc": arr.energy_arc,
+                        },
+                    )
+                )
+
+        # 2) Accompaniment pattern-role shift across sections (e.g. pad_sustained -> block_comping)
+        comp_roles = {"piano", "guitar", "harmony", "other", "bass"}
+        role_history: dict[str, tuple[str, str]] = {}  # role -> (section_label, pattern_role)
+        for sec in arr.sections:
+            for ly in sec.layers:
+                if not ly.active or ly.role not in comp_roles or not ly.pattern_role:
+                    continue
+                prev_pat = role_history.get(ly.role)
+                if prev_pat and prev_pat[1] != ly.pattern_role:
+                    add_finding(
+                        TheoryFinding(
+                            id=f"find_arr_pattern_{ly.role}_{sec.section_id}",
+                            category="arrangement",
+                            type="comping_pattern_shift",
+                            importance=0.74,
+                            measure_range=sec.measure_range,
+                            time_range=sec.time_range,
+                            recommended_visual_focus="instrument_spotlight",
+                            summary=(
+                                f"{ly.instrument.replace('_', ' ').title()} shifts accompaniment texture from "
+                                f"{prev_pat[1].replace('_', ' ')} ({prev_pat[0]}) to "
+                                f"{ly.pattern_role.replace('_', ' ')} in {sec.section_label}."
+                            ),
+                            evidence={
+                                "role": ly.role,
+                                "instrument": ly.instrument,
+                                "from_pattern": prev_pat[1],
+                                "to_pattern": ly.pattern_role,
+                                "from_section": prev_pat[0],
+                                "to_section": sec.section_label,
+                            },
+                        )
+                    )
+                    role_history[ly.role] = (sec.section_label, ly.pattern_role)
+                    break
+                role_history[ly.role] = (sec.section_label, ly.pattern_role)
+
+        # 3) Register stratification overview when >= 2 pitched layers have pitch ranges or centroids
+        pitched_overall = [
+            ly
+            for ly in arr.layers_overall
+            if ly.active and ly.role != "drums" and (ly.register_low or ly.spectral_centroid_hz)
+        ]
+        if len(pitched_overall) >= 2:
+            span_parts: list[str] = []
+            for ly in pitched_overall[:4]:
+                if ly.register_low and ly.register_high:
+                    span_parts.append(f"{ly.role} ({ly.register_low}–{ly.register_high})")
+                elif ly.spectral_centroid_hz:
+                    span_parts.append(f"{ly.role} (~{round(ly.spectral_centroid_hz)} Hz)")
+            if span_parts:
+                first_s, last_s = arr.sections[0], arr.sections[-1]
+                add_finding(
+                    TheoryFinding(
+                        id="find_arr_register_spread",
+                        category="arrangement",
+                        type="register_stratification",
+                        importance=0.70,
+                        measure_range=(first_s.measure_range[0], last_s.measure_range[1]),
+                        time_range=(first_s.time_range[0], last_s.time_range[1]),
+                        recommended_visual_focus="instrument_spotlight",
+                        summary="Arrangement register layout: " + ", ".join(span_parts) + ".",
+                        evidence={
+                            "source": arr.source,
+                            "layers": [
+                                {
+                                    "role": ly.role,
+                                    "register_low": ly.register_low,
+                                    "register_high": ly.register_high,
+                                    "spectral_centroid_hz": ly.spectral_centroid_hz,
+                                    "pattern_role": ly.pattern_role,
+                                }
+                                for ly in pitched_overall
+                            ],
+                        },
+                    )
+                )
+
+        return PassResult(
+            pass_id=self.id,
+            findings_added=added,
+            notes=[f"Arrangement source={arr.source}, roles={','.join(arr.detected_roles)}"],
+        )

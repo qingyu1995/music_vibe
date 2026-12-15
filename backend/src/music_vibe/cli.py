@@ -161,7 +161,92 @@ def benchmark(markdown_out: Path | None, json_out: Path | None) -> None:
 
 
 @main.command()
-@click.option("--audio", "audio_path", type=click.Path(exists=True, path_type=Path), required=True, help="Audio file to analyze.")
+@click.argument("input_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--audio", "audio_path", type=click.Path(exists=True, path_type=Path), default=None, help="Optional paired audio file when INPUT_PATH is a MusicXML/MIDI score.")
+@click.option("--score", "score_path", type=click.Path(exists=True, path_type=Path), default=None, help="Optional paired MusicXML/MXL/MIDI score when INPUT_PATH is an audio file.")
+@click.option("--profile", "profile_id", default="modern_pop", show_default=True, help="Genre profile id.")
+@click.option("--title", default=None, help="Track title (defaults to filename stem).")
+@click.option("--output-dir", type=click.Path(path_type=Path), default=None, help="Directory to save analysis.json and MIR artifacts.")
+def analyze(
+    input_path: Path,
+    audio_path: Path | None,
+    score_path: Path | None,
+    profile_id: str,
+    title: str | None,
+    output_dir: Path | None,
+) -> None:
+    """Analyze an audio recording or MusicXML/MXL/MIDI score (or both paired) into Canonical IR."""
+    import tempfile
+
+    from music_vibe.mir import LocalPythonMIRRunner, extract_symbolic_ir, is_symbolic_file
+    from music_vibe.profiles import default_profile_registry
+    from music_vibe.theory import default_analyzer_registry
+
+    if is_symbolic_file(input_path):
+        resolved_score: Path | None = score_path or input_path
+        resolved_audio: Path | None = audio_path
+    else:
+        resolved_score = score_path
+        resolved_audio = audio_path or input_path
+
+    profile = default_profile_registry.get(profile_id)
+    track_title = title or input_path.stem
+
+    def run_in(work_dir: Path) -> None:
+        if resolved_score is not None:
+            ir = extract_symbolic_ir(
+                resolved_score,
+                track_title,
+                profile,
+                work_dir,
+                audio_path=resolved_audio,
+            )
+        else:
+            assert resolved_audio is not None
+            ir = LocalPythonMIRRunner().extract(resolved_audio, track_title, profile, work_dir)
+        default_analyzer_registry.run_all(ir, profile)
+        if output_dir is not None:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            out_json = output_dir / "analysis.json"
+            out_json.write_text(ir.model_dump_json(indent=2), encoding="utf-8")
+            click.echo(f"Saved Canonical IR to {out_json}")
+
+        changes = ir.harmonic_events()
+        click.echo(f"Title:        {ir.metadata.title}")
+        click.echo(f"Source:       {'symbolic + audio' if (resolved_score and resolved_audio) else ('symbolic' if resolved_score else 'audio')}")
+        click.echo(f"Key:          {ir.metadata.global_key.label} (conf={ir.metadata.global_key.confidence})")
+        click.echo(f"Meter / BPM:  {ir.metadata.time_signature} @ {ir.metadata.bpm_global:.1f} BPM (pickup={ir.timeline.pickup_beats} beats)")
+        click.echo(f"Tracks:       {', '.join(f'{t.role}:{t.instrument}({len(t.notes)})' for t in ir.tracks) or 'none'}")
+        if ir.key_regions:
+            click.echo("Key Regions:  " + " | ".join(f"m.{r.start_measure}-{r.end_measure} {r.label}" for r in ir.key_regions))
+        preview = " -> ".join(f"{c.symbol}({c.roman_numeral})" for c in changes[:12])
+        click.echo(f"Harmony ({len(changes)}): {preview}" + (" ..." if len(changes) > 12 else ""))
+        if ir.arrangement.source != "none":
+            arc = " -> ".join(f"{s.section_label}({s.texture}:{s.density_score:.2f})" for s in ir.arrangement.sections)
+            click.echo(f"Arrangement:  [{ir.arrangement.source}] roles={', '.join(ir.arrangement.detected_roles)}")
+            if arc:
+                click.echo(f"Energy Arc:   {arc}")
+        if any(s.form_letter for s in ir.sections):
+            form_str = " -> ".join(
+                f"{s.form_letter}({s.cadence_type})" if s.cadence_type else s.form_letter
+                for s in ir.sections
+            )
+            click.echo(f"Form:         {form_str}")
+        if ir.motifs:
+            click.echo(f"Motifs:       {', '.join(f'{m.label} x{len(m.occurrences)}' for m in ir.motifs[:3])}")
+        click.echo(f"Findings:     {len(ir.theory_findings)}")
+
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        run_in(output_dir)
+    else:
+        with tempfile.TemporaryDirectory(prefix="mv_analyze_") as tmp:
+            run_in(Path(tmp))
+
+
+@main.command()
+@click.option("--audio", "audio_path", type=click.Path(exists=True, path_type=Path), default=None, help="Audio file to analyze.")
+@click.option("--score", "score_path", type=click.Path(exists=True, path_type=Path), default=None, help="MusicXML/MXL/MIDI score to analyze (standalone or paired with --audio).")
 @click.option("--chords", "chords_lab", type=click.Path(exists=True, path_type=Path), required=True, help="Reference chord .lab (start end label; Harte or lead-sheet symbols).")
 @click.option("--beats", "beats_file", type=click.Path(exists=True, path_type=Path), default=None, help="Reference beats (time [position-in-bar]; 1 = downbeat).")
 @click.option("--key", "global_key", default=None, help='Reference global key, e.g. "Eb major" or "C:min".')
@@ -170,7 +255,8 @@ def benchmark(markdown_out: Path | None, json_out: Path | None) -> None:
 @click.option("--profile", "profile_id", default="modern_pop", show_default=True, help="Genre profile id.")
 @click.option("--json-out", type=click.Path(path_type=Path), default=None, help="Optional path to save metrics JSON.")
 def evaluate(
-    audio_path: Path,
+    audio_path: Path | None,
+    score_path: Path | None,
     chords_lab: Path,
     beats_file: Path | None,
     global_key: str | None,
@@ -179,7 +265,7 @@ def evaluate(
     profile_id: str,
     json_out: Path | None,
 ) -> None:
-    """Score timeline & harmony facts on a real annotated recording (mir_eval / MIREX metrics)."""
+    """Score timeline & harmony facts on an annotated recording or symbolic score (mir_eval)."""
     import json
     import tempfile
 
@@ -192,9 +278,12 @@ def evaluate(
         load_key_regions,
         parse_key_label,
     )
-    from music_vibe.mir import LocalPythonMIRRunner
+    from music_vibe.mir import LocalPythonMIRRunner, extract_symbolic_ir
     from music_vibe.profiles import default_profile_registry
     from music_vibe.theory import default_analyzer_registry
+
+    if audio_path is None and score_path is None:
+        raise click.UsageError("Provide at least one of --audio or --score.")
 
     if not HAVE_MIR_EVAL:
         click.echo("mir_eval not installed: only chord-root overlap will be reported (pip install 'music-vibe[eval]').")
@@ -213,7 +302,17 @@ def evaluate(
     )
     profile = default_profile_registry.get(profile_id)
     with tempfile.TemporaryDirectory(prefix="mv_eval_") as tmp:
-        ir = LocalPythonMIRRunner().extract(audio_path, audio_path.stem, profile, Path(tmp))
+        if score_path is not None:
+            ir = extract_symbolic_ir(
+                score_path,
+                score_path.stem,
+                profile,
+                Path(tmp),
+                audio_path=audio_path,
+            )
+        else:
+            assert audio_path is not None
+            ir = LocalPythonMIRRunner().extract(audio_path, audio_path.stem, profile, Path(tmp))
         default_analyzer_registry.run_all(ir, profile)
     metrics = evaluate_ir(ir, ref)
     for k, v in metrics.items():

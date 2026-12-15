@@ -289,44 +289,46 @@ def _inversion_for_bass(bass_pc: int | None, root_pc: int, intervals: tuple[int,
     return None
 
 
-def recognize_chords_and_key(
-    prepared: PreparedAudio,
-    stems: StemBundle,
+def decode_chords_and_keys_from_beat_chroma(
     timeline: Timeline | list[MeasureInfo],
+    beat_harm: np.ndarray,
+    beat_bass: np.ndarray,
     profile: GenreProfile,
+    *,
+    initial_key: KeyInfo | None = None,
+    harm_dist: np.ndarray | None = None,
+    bass_dist: np.ndarray | None = None,
+    measure_dists: np.ndarray | None = None,
+    explicit_key_regions: list[KeyRegion] | None = None,
+    prefer_flats: bool | None = None,
 ) -> tuple[KeyInfo, list[ChordEvent], list[KeyRegion]]:
-    """Recognize beat-level chords, inversions, global key, and local key regions.
+    """Decode beat-level chords, inversions, global key, and local key regions from beat chroma.
 
-    Chords are decoded per beat (CQT chroma + bass chroma templates) with a metrically-aware
-    Viterbi, then merged into chord-change events. Events are split at barlines so every bar
-    carries a symbol; the re-stated part of a held chord is flagged ``is_continuation``.
+    Shared by both audio CQT extraction (`recognize_chords_and_key`) and symbolic MusicXML/MIDI
+    extraction (`mir/symbolic.py`).
     """
-    from music_vibe.mir.key_regions import estimate_key_regions
+    from music_vibe.mir.key_regions import estimate_key_regions_from_measure_chroma
 
-    sr = prepared.sample_rate
-    y_harm, _ = librosa.load(str(stems.harmony_path), sr=sr, mono=True)
-    y_bass, _ = librosa.load(str(stems.bass_path), sr=sr, mono=True)
     measures = timeline.measures if isinstance(timeline, Timeline) else timeline
+    slots, beats_per_bar = _beat_slots(timeline)
+    pref_flats = (profile.id in {"jazz", "rnb_neosoul"}) if prefer_flats is None else prefer_flats
 
-    hop = 512
-    if y_harm.size < 2048 or float(np.max(np.abs(y_harm))) < 1e-5:
-        key_info = KeyInfo(tonic="Bb" if profile.id == "jazz" else "C", mode="major", confidence=0.0)
-        return key_info, [], []
+    if not measures or not slots or beat_harm.shape[0] == 0:
+        fallback = initial_key or KeyInfo(
+            tonic="Bb" if profile.id == "jazz" else "C", mode="major", confidence=0.0
+        )
+        return fallback, [], []
 
-    chroma_harm = librosa.feature.chroma_cqt(y=y_harm, sr=sr, hop_length=hop, bins_per_octave=36)
-    chroma_bass = librosa.feature.chroma_cqt(
-        y=y_bass,
-        sr=sr,
-        hop_length=hop,
-        fmin=float(librosa.note_to_hz("C1")),
-        n_octaves=3,
-    )
-
-    prefer_flats = profile.id in {"jazz", "rnb_neosoul"}
-    key_info = estimate_global_key_from_chroma(
-        chroma_harm, bass_chroma=chroma_bass, prefer_flats=prefer_flats
-    )
-    use_flats = key_info.tonic in FLAT_KEY_TONICS or key_info.label in FLAT_KEY_TONICS or prefer_flats
+    n_beats = len(slots)
+    if initial_key is not None:
+        key_info = initial_key
+    else:
+        key_info = estimate_global_key_from_chroma(
+            beat_harm.T,
+            bass_chroma=beat_bass.T if beat_bass.size > 0 else None,
+            prefer_flats=pref_flats,
+        )
+    use_flats = key_info.tonic in FLAT_KEY_TONICS or key_info.label in FLAT_KEY_TONICS or pref_flats
 
     qualities = JAZZ_QUALITIES if profile.chord_vocabulary == "jazz_full" else POP_QUALITIES
     candidates: list[tuple[int, ChordQualitySpec, np.ndarray]] = [
@@ -336,33 +338,15 @@ def recognize_chords_and_key(
     ]
     n_states = len(candidates)
 
-    slots, beats_per_bar = _beat_slots(timeline)
-    if not measures or not slots:
-        return key_info, [], []
-
-    n_frames = chroma_harm.shape[1]
-
-    def span_mean(chroma: np.ndarray, t0: float, t1: float) -> np.ndarray:
-        f0 = int(librosa.time_to_frames(t0, sr=sr, hop_length=hop))
-        f1 = max(f0 + 1, int(librosa.time_to_frames(t1, sr=sr, hop_length=hop)))
-        f0 = min(f0, chroma.shape[1] - 1)
-        f1 = min(f1, chroma.shape[1])
-        return np.mean(chroma[:, f0:f1], axis=1) if f1 > f0 else np.zeros(12)
-
-    # Emission score matrix (n_beats x n_states)
-    n_beats = len(slots)
+    # Emission score matrix (n_beats x n_states); completely silent beats stay neutral (0.0)
     scores = np.zeros((n_beats, n_states), dtype=np.float64)
-    beat_harm = np.zeros((n_beats, 12))
-    beat_bass = np.zeros((n_beats, 12))
-    for b_idx, slot in enumerate(slots):
-        if int(librosa.time_to_frames(slot.start_sec, sr=sr, hop_length=hop)) >= n_frames:
-            beat_harm[b_idx] = beat_harm[b_idx - 1] if b_idx else 0.0
-            beat_bass[b_idx] = beat_bass[b_idx - 1] if b_idx else 0.0
-        else:
-            beat_harm[b_idx] = span_mean(chroma_harm, slot.start_sec, slot.end_sec)
-            beat_bass[b_idx] = span_mean(chroma_bass, slot.start_sec, slot.end_sec)
+    for b_idx in range(n_beats):
+        if float(np.max(beat_harm[b_idx])) < 1e-8:
+            continue
         for s_idx, (root_pc, spec, tmpl) in enumerate(candidates):
-            scores[b_idx, s_idx] = _score_candidate(beat_harm[b_idx], beat_bass[b_idx], root_pc, spec, tmpl)
+            scores[b_idx, s_idx] = _score_candidate(
+                beat_harm[b_idx], beat_bass[b_idx], root_pc, spec, tmpl
+            )
 
     # Metrically-aware Viterbi: staying is free, changing costs a position-dependent penalty
     dp = np.zeros_like(scores)
@@ -392,6 +376,9 @@ def recognize_chords_and_key(
 
     chords: list[ChordEvent] = []
     for state, b0, b1 in runs:
+        # Skip completely silent runs (e.g. empty pickup rests in a score)
+        if float(np.max(beat_harm[b0 : b1 + 1])) < 1e-8:
+            continue
         root_pc, spec, _ = candidates[state]
         root_name = _spell_pc(root_pc, use_flats)
         chord_pcs_int = [(root_pc + iv) % 12 for iv in spec.intervals]
@@ -400,10 +387,12 @@ def recognize_chords_and_key(
         # Confidence: mean per-beat margin of the chosen chord over the best alternative chord
         margins = []
         for t in range(b0, b1 + 1):
+            if float(np.max(beat_harm[t])) < 1e-8:
+                continue
             row = scores[t]
             alt = float(np.max(np.delete(row, state)))
             margins.append(float(row[state]) - alt)
-        margin = float(np.mean(margins))
+        margin = float(np.mean(margins)) if margins else 0.0
         confidence = round(float(np.clip(1.0 - np.exp(-max(margin, 0.0) / 0.08), 0.0, 1.0)), 3)
 
         # Bass note over the whole run (only trust a clearly dominant bass pitch class)
@@ -467,26 +456,48 @@ def recognize_chords_and_key(
         if nxt is None or nxt.measure != ch.measure:
             ch.end_sec = round(measure_end.get(ch.measure, ch.end_sec), 3)
 
-    harm_dist = np.mean(chroma_harm, axis=1)
-    harm_dist = harm_dist / max(float(np.linalg.norm(harm_dist)), 1e-8)
-    bass_dist = np.mean(chroma_bass, axis=1) if chroma_bass.size > 0 else np.zeros(12)
+    if harm_dist is None:
+        h_raw = np.mean(beat_harm, axis=0)
+        harm_dist = h_raw / max(float(np.linalg.norm(h_raw)), 1e-8)
+    if bass_dist is None:
+        bass_dist = np.mean(beat_bass, axis=0) if beat_bass.size > 0 else np.zeros(12)
     bass_norm = float(np.linalg.norm(bass_dist))
     pc_dist = (0.68 * harm_dist + 0.32 * (bass_dist / bass_norm)) if bass_norm > 1e-8 else harm_dist
     changes = [c for c in chords if not c.is_continuation]
-    key_info = _refine_key_with_cadences(key_info, changes, pc_dist, prefer_flats=prefer_flats)
+
+    if initial_key is None or initial_key.confidence is None or initial_key.confidence < 0.99:
+        key_info = _refine_key_with_cadences(key_info, changes, pc_dist, prefer_flats=pref_flats)
     if key_info.confidence is None:
         key_info = key_info.model_copy(update={"confidence": 0.5})
 
-    key_regions = estimate_key_regions(
-        measures,
-        chroma_harm,
-        chroma_bass,
-        sr=sr,
-        hop_length=hop,
-        global_key=key_info,
-        chords=changes,
-        prefer_flats=prefer_flats,
-    )
+    if explicit_key_regions:
+        key_regions = explicit_key_regions
+    else:
+        if measure_dists is None:
+            measure_dists = np.zeros((len(measures), 12))
+            m_index = {m.number: i for i, m in enumerate(measures)}
+            counts = np.zeros(len(measures))
+            m_harm = np.zeros((len(measures), 12))
+            m_bass = np.zeros((len(measures), 12))
+            for b_idx, slot in enumerate(slots):
+                mi = m_index.get(slot.measure)
+                if mi is not None:
+                    m_harm[mi] += beat_harm[b_idx]
+                    m_bass[mi] += beat_bass[b_idx]
+                    counts[mi] += 1.0
+            for mi in range(len(measures)):
+                if counts[mi] > 0:
+                    hn = m_harm[mi] / max(float(np.linalg.norm(m_harm[mi])), 1e-8)
+                    bn = m_bass[mi] / max(float(np.linalg.norm(m_bass[mi])), 1e-8)
+                    measure_dists[mi] = 0.68 * hn + 0.32 * bn
+        key_regions = estimate_key_regions_from_measure_chroma(
+            measures,
+            measure_dists,
+            global_key=key_info,
+            chords=changes,
+            prefer_flats=pref_flats,
+        )
+
     region_labels = {r.label for r in key_regions}
     if len(key_regions) > 1 and key_info.label not in region_labels:
         # Whole-song chroma of a modulating piece can point to a key no section is in
@@ -500,3 +511,88 @@ def recognize_chords_and_key(
         ch.key_context = region.label if region else key_info.label
 
     return key_info, chords, key_regions
+
+
+def recognize_chords_and_key(
+    prepared: PreparedAudio,
+    stems: StemBundle,
+    timeline: Timeline | list[MeasureInfo],
+    profile: GenreProfile,
+) -> tuple[KeyInfo, list[ChordEvent], list[KeyRegion]]:
+    """Recognize beat-level chords, inversions, global key, and local key regions.
+
+    Chords are decoded per beat (CQT chroma + bass chroma templates) with a metrically-aware
+    Viterbi, then merged into chord-change events. Events are split at barlines so every bar
+    carries a symbol; the re-stated part of a held chord is flagged ``is_continuation``.
+    """
+    sr = prepared.sample_rate
+    y_harm, _ = librosa.load(str(stems.harmony_path), sr=sr, mono=True)
+    y_bass, _ = librosa.load(str(stems.bass_path), sr=sr, mono=True)
+    measures = timeline.measures if isinstance(timeline, Timeline) else timeline
+
+    hop = 512
+    if y_harm.size < 2048 or float(np.max(np.abs(y_harm))) < 1e-5:
+        key_info = KeyInfo(tonic="Bb" if profile.id == "jazz" else "C", mode="major", confidence=0.0)
+        return key_info, [], []
+
+    chroma_harm = librosa.feature.chroma_cqt(y=y_harm, sr=sr, hop_length=hop, bins_per_octave=36)
+    chroma_bass = librosa.feature.chroma_cqt(
+        y=y_bass,
+        sr=sr,
+        hop_length=hop,
+        fmin=float(librosa.note_to_hz("C1")),
+        n_octaves=3,
+    )
+
+    prefer_flats = profile.id in {"jazz", "rnb_neosoul"}
+    key_info = estimate_global_key_from_chroma(
+        chroma_harm, bass_chroma=chroma_bass, prefer_flats=prefer_flats
+    )
+
+    slots, _ = _beat_slots(timeline)
+    if not measures or not slots:
+        return key_info, [], []
+
+    n_frames = chroma_harm.shape[1]
+
+    def span_mean(chroma: np.ndarray, t0: float, t1: float) -> np.ndarray:
+        f0 = int(librosa.time_to_frames(t0, sr=sr, hop_length=hop))
+        f1 = max(f0 + 1, int(librosa.time_to_frames(t1, sr=sr, hop_length=hop)))
+        f0 = min(f0, chroma.shape[1] - 1)
+        f1 = min(f1, chroma.shape[1])
+        return np.mean(chroma[:, f0:f1], axis=1) if f1 > f0 else np.zeros(12)
+
+    n_beats = len(slots)
+    beat_harm = np.zeros((n_beats, 12))
+    beat_bass = np.zeros((n_beats, 12))
+    for b_idx, slot in enumerate(slots):
+        if int(librosa.time_to_frames(slot.start_sec, sr=sr, hop_length=hop)) >= n_frames:
+            beat_harm[b_idx] = beat_harm[b_idx - 1] if b_idx else 0.0
+            beat_bass[b_idx] = beat_bass[b_idx - 1] if b_idx else 0.0
+        else:
+            beat_harm[b_idx] = span_mean(chroma_harm, slot.start_sec, slot.end_sec)
+            beat_bass[b_idx] = span_mean(chroma_bass, slot.start_sec, slot.end_sec)
+
+    harm_dist = np.mean(chroma_harm, axis=1)
+    harm_dist = harm_dist / max(float(np.linalg.norm(harm_dist)), 1e-8)
+    bass_dist = np.mean(chroma_bass, axis=1) if chroma_bass.size > 0 else np.zeros(12)
+
+    measure_dists = np.zeros((len(measures), 12))
+    for i, m in enumerate(measures):
+        h = span_mean(chroma_harm, m.start_sec, m.end_sec)
+        b = span_mean(chroma_bass, m.start_sec, m.end_sec) if chroma_bass.size > 0 else np.zeros(12)
+        hn = h / max(float(np.linalg.norm(h)), 1e-8)
+        bn = b / max(float(np.linalg.norm(b)), 1e-8)
+        measure_dists[i] = 0.68 * hn + 0.32 * bn
+
+    return decode_chords_and_keys_from_beat_chroma(
+        timeline,
+        beat_harm,
+        beat_bass,
+        profile,
+        initial_key=key_info,
+        harm_dist=harm_dist,
+        bass_dist=bass_dist,
+        measure_dists=measure_dists,
+        prefer_flats=prefer_flats,
+    )
