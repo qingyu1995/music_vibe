@@ -36,15 +36,28 @@ const NCT_LABEL_ZH: Record<string, string> = {
 };
 
 const NCT_LABEL_EN: Record<string, string> = {
-  passing_tone: "PT",
-  neighbor_tone: "NT",
-  suspension: "SUS",
-  anticipation: "ANT",
-  appoggiatura: "APP",
-  escape_tone: "ESC",
-  color_tension: "TENSION",
-  chromatic_non_chord_tone: "CHROM",
+  passing_tone: "Passing Tone",
+  neighbor_tone: "Neighbor Tone",
+  suspension: "Suspension",
+  anticipation: "Anticipation",
+  appoggiatura: "Appoggiatura",
+  escape_tone: "Escape Tone",
+  color_tension: "Color Tension",
+  chromatic_non_chord_tone: "Chromatic NCT",
 };
+
+const NCT_STYLE: Record<string, { main: string; glow: string; bg: string }> = {
+  passing_tone: { main: "#06B6D4", glow: "#67E8F9", bg: "rgba(6, 182, 212, 0.24)" },
+  color_tension: { main: "#EC4899", glow: "#F9A8D4", bg: "rgba(236, 72, 153, 0.24)" },
+  neighbor_tone: { main: "#A855F7", glow: "#D8B4FE", bg: "rgba(168, 85, 247, 0.24)" },
+  suspension: { main: "#F43F5E", glow: "#FDA4AF", bg: "rgba(244, 63, 94, 0.24)" },
+  anticipation: { main: "#84CC16", glow: "#BEF264", bg: "rgba(132, 204, 22, 0.24)" },
+  appoggiatura: { main: "#FB923C", glow: "#FDBA74", bg: "rgba(251, 146, 60, 0.24)" },
+  escape_tone: { main: "#14B8A6", glow: "#5EEAD4", bg: "rgba(20, 184, 166, 0.24)" },
+  chromatic_non_chord_tone: { main: "#E879F9", glow: "#F5D0FE", bg: "rgba(232, 121, 249, 0.24)" },
+};
+
+const DEFAULT_NCT_STYLE = { main: "#06B6D4", glow: "#67E8F9", bg: "rgba(6, 182, 212, 0.24)" };
 
 const MOTIF_VAR_ZH: Record<string, string> = {
   exact: "原样",
@@ -1110,40 +1123,41 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             />
           )}
 
-          {/* Curved Rose-Cyan Resolution Arcs bridging Previous -> Non-Chord Tone -> Resolution Note */}
+          {/* Subtle Color-Matched Resolution Arcs for Non-Chord Tones (no text clutter in roll) */}
           {visibleLead.map((n, idx) => {
             if (!isNonChordRelation(n.chord_relation)) return null;
+            const nctStyle = NCT_STYLE[n.chord_relation ?? ""] ?? DEFAULT_NCT_STYLE;
             const prev = idx > 0 ? visibleLead[idx - 1] : null;
             const next = idx < visibleLead.length - 1 ? visibleLead[idx + 1] : null;
             const cx = timeToX((n.start_sec + n.end_sec) / 2);
             const cy = midiToY(n.midi);
-            const nearPlayhead = musicSec >= n.start_sec - 0.55 && musicSec <= n.end_sec + 0.95;
+            const nearPlayhead = musicSec >= n.start_sec - 0.45 && musicSec <= n.end_sec + 0.65;
             return (
-              <g key={`nct_arc_${n.id}`} opacity={nearPlayhead ? 1 : 0.62}>
+              <g key={`nct_arc_${n.id}`} opacity={nearPlayhead ? 0.95 : 0.48}>
                 {prev && n.start_sec - prev.end_sec < 1.2 && (
                   <path
-                    d={`M ${timeToX((prev.start_sec + prev.end_sec) / 2).toFixed(1)} ${midiToY(prev.midi).toFixed(1)} Q ${((timeToX((prev.start_sec + prev.end_sec) / 2) + cx) / 2).toFixed(1)} ${(Math.min(midiToY(prev.midi), cy) - 24).toFixed(1)} ${cx.toFixed(1)} ${cy.toFixed(1)}`}
+                    d={`M ${timeToX((prev.start_sec + prev.end_sec) / 2).toFixed(1)} ${midiToY(prev.midi).toFixed(1)} Q ${((timeToX((prev.start_sec + prev.end_sec) / 2) + cx) / 2).toFixed(1)} ${(Math.min(midiToY(prev.midi), cy) - 20).toFixed(1)} ${cx.toFixed(1)} ${cy.toFixed(1)}`}
                     fill="none"
-                    stroke="#F472B6"
-                    strokeWidth={nearPlayhead ? 3.4 : 2.2}
-                    strokeDasharray="6 4"
+                    stroke={nctStyle.main}
+                    strokeWidth={nearPlayhead ? 3 : 2}
+                    strokeDasharray="5 4"
                   />
                 )}
                 {next && next.start_sec - n.end_sec < 1.2 && (
                   <>
                     <path
-                      d={`M ${cx.toFixed(1)} ${cy.toFixed(1)} Q ${((cx + timeToX((next.start_sec + next.end_sec) / 2)) / 2).toFixed(1)} ${(Math.min(cy, midiToY(next.midi)) - 24).toFixed(1)} ${timeToX((next.start_sec + next.end_sec) / 2).toFixed(1)} ${midiToY(next.midi).toFixed(1)}`}
+                      d={`M ${cx.toFixed(1)} ${cy.toFixed(1)} Q ${((cx + timeToX((next.start_sec + next.end_sec) / 2)) / 2).toFixed(1)} ${(Math.min(cy, midiToY(next.midi)) - 20).toFixed(1)} ${timeToX((next.start_sec + next.end_sec) / 2).toFixed(1)} ${midiToY(next.midi).toFixed(1)}`}
                       fill="none"
-                      stroke="#22D3EE"
-                      strokeWidth={nearPlayhead ? 3.6 : 2.4}
+                      stroke={nctStyle.glow}
+                      strokeWidth={nearPlayhead ? 3.2 : 2.2}
                     />
                     <circle
                       cx={timeToX((next.start_sec + next.end_sec) / 2)}
                       cy={midiToY(next.midi)}
-                      r={nearPlayhead ? 6.5 : 4.2}
-                      fill="#22D3EE"
+                      r={nearPlayhead ? 5.5 : 3.6}
+                      fill={nctStyle.glow}
                       stroke="#0B0E14"
-                      strokeWidth={1.6}
+                      strokeWidth={1.4}
                     />
                   </>
                 )}
@@ -1151,41 +1165,26 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             );
           })}
 
-          {/* Lead Melody Note Blocks (Solid Gold = Chord Tone, Striped Cyan + Pink Ring + Diamond = Non-Chord Tone!) */}
-          {visibleLead.map((n, idx) => {
+          {/* Lead Melody Note Blocks (Clean Pure Color Coding — NO floating text tags over notes!) */}
+          {visibleLead.map((n) => {
             const x1 = timeToX(n.start_sec);
             const x2 = timeToX(n.end_sec);
             const w = Math.max(16, x2 - x1 - 3);
             const isNct = isNonChordRelation(n.chord_relation);
+            const nctStyle = NCT_STYLE[n.chord_relation ?? ""] ?? DEFAULT_NCT_STYLE;
             const isSounding = musicSec >= n.start_sec && musicSec <= n.end_sec;
-            const hBoost = isSounding ? 4 : isNct ? 2 : 0;
+            const hBoost = isSounding ? 4 : isNct ? 1.5 : 0;
             const y = midiToY(n.midi) - (noteH + hBoost) * 0.55;
             const fill = isNct
               ? isSounding
-                ? "#67E8F9"
-                : "url(#nctDiagStripe)"
+                ? nctStyle.glow
+                : nctStyle.main
               : isSounding
                 ? "#FDE047"
                 : "#F59E0B";
-            const nctTag = isNct
-              ? (isZh ? NCT_LABEL_ZH[n.chord_relation ?? ""] : NCT_LABEL_EN[n.chord_relation ?? ""]) ?? ""
-              : "";
-            const nextNote = idx < visibleLead.length - 1 ? visibleLead[idx + 1] : null;
-            const resolveHint =
-              nextNote && nextNote.start_sec - n.end_sec < 1.0 ? ` → ${nextNote.pitch_name}` : "";
-
-            // Spotlight pop-up holds for 1.4s around playhead crossing so viewer can comfortably read it
-            const nctSpotlightOp = isNct
-              ? interpolate(
-                  musicSec,
-                  [n.start_sec - 0.55, n.start_sec - 0.18, n.end_sec + 0.65, n.end_sec + 1.0],
-                  [0, 1, 1, 0],
-                  { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
-                )
-              : 0;
 
             return (
-              <g key={`ld_${n.id}`} filter={isSounding || nctSpotlightOp > 0.5 ? "url(#noteBloom)" : undefined}>
+              <g key={`ld_${n.id}`} filter={isSounding ? "url(#noteBloom)" : undefined}>
                 <rect
                   x={x1}
                   y={y}
@@ -1193,20 +1192,11 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                   height={noteH * 1.18 + hBoost}
                   rx={7}
                   fill={fill}
-                  fillOpacity={isSounding ? 1 : 0.92}
-                  stroke={isSounding ? "#FFFFFF" : isNct ? "#F472B6" : "none"}
-                  strokeWidth={isSounding ? 2.4 : isNct ? 2.4 : 0}
+                  fillOpacity={isSounding ? 1 : 0.94}
+                  stroke={isSounding ? "#FFFFFF" : isNct ? nctStyle.glow : "none"}
+                  strokeWidth={isSounding ? 2.4 : isNct ? 1.6 : 0}
                 />
-                {/* Crisp Rose-Pink Diamond Marker on every Non-Chord Tone */}
-                {isNct && (
-                  <polygon
-                    points={`${(x1 + w / 2).toFixed(1)},${(y - 10).toFixed(1)} ${(x1 + w / 2 + 6).toFixed(1)},${(y - 4).toFixed(1)} ${(x1 + w / 2).toFixed(1)},${(y + 2).toFixed(1)} ${(x1 + w / 2 - 6).toFixed(1)},${(y - 4).toFixed(1)}`}
-                    fill="#F472B6"
-                    stroke="#0B0E14"
-                    strokeWidth={1.2}
-                  />
-                )}
-                {w >= 34 && (
+                {w >= 36 && (
                   <text
                     x={x1 + 8}
                     y={y + noteH * 0.9}
@@ -1217,31 +1207,6 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                   >
                     {n.pitch_name}
                   </text>
-                )}
-                {/* Enlarged Readable Spotlight Pill when NCT approaches / crosses playhead */}
-                {nctTag && nctSpotlightOp > 0.05 && (
-                  <g opacity={nctSpotlightOp}>
-                    <rect
-                      x={Math.max(12, x1 - 12)}
-                      y={y - 44}
-                      width={Math.max(132, nctTag.length * 17 + (n.pitch_name.length + resolveHint.length) * 10 + 40)}
-                      height={32}
-                      rx={9}
-                      fill="rgba(11, 14, 24, 0.96)"
-                      stroke="#F472B6"
-                      strokeWidth={2.2}
-                    />
-                    <text
-                      x={Math.max(12, x1 - 12) + 12}
-                      y={y - 22}
-                      fontSize={16}
-                      fontWeight={800}
-                      fontFamily={SANS_FONT}
-                      fill="#F9FAFB"
-                    >
-                      ◆ {nctTag} {n.pitch_name}{resolveHint}
-                    </text>
-                  </g>
                 )}
               </g>
             );
@@ -1307,7 +1272,7 @@ export const PianoRollVoiceLeadingStage: React.FC<{
           />
         </svg>
 
-        {/* Bottom-Left Color Legend (Enlarged, High-Contrast CJK) */}
+        {/* Bottom-Left Base Voice Color Legend */}
         <div
           style={{
             position: "absolute",
@@ -1316,87 +1281,118 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             display: "flex",
             alignItems: "center",
             gap: 20,
-            padding: "8px 18px",
-            borderRadius: 999,
-            backgroundColor: theme.isDark ? "rgba(11, 14, 20, 0.88)" : "rgba(255,255,255,0.92)",
+            padding: "9px 20px",
+            borderRadius: 14,
+            backgroundColor: theme.isDark ? "rgba(11, 14, 22, 0.90)" : "rgba(255,255,255,0.92)",
             border: `1.5px solid ${theme.border}`,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: 700,
             fontFamily: SANS_FONT,
             color: theme.isDark ? "#E2E8F0" : theme.inkMuted,
           }}
         >
-          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#F59E0B" }} />
-            {isZh ? "主旋律和弦音" : "Lead Chord Tone"}
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: "#F59E0B" }} />
+            {isZh ? "主旋律和弦音" : "Chord Tone"}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span
-              style={{
-                width: 12,
-                height: 12,
-                borderRadius: 3,
-                backgroundColor: "#06B6D4",
-                border: "2px solid #F472B6",
-              }}
-            />
-            {isZh ? "◆ 经过音 / 色彩非和弦音" : "◆ Passing / Non-Chord Tone"}
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: "#34D399" }} />
+            {isZh ? "低音声部" : "Bass"}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#34D399" }} />
-            {isZh ? "低音声部进行" : "Bass Voice-Leading"}
-          </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#818CF8" }} />
-            {isZh ? "和声伴奏" : "Harmony Comp"}
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: "#818CF8" }} />
+            {isZh ? "和声伴奏" : "Harmony"}
           </span>
         </div>
 
-        {/* Dedicated Live Non-Chord Tone Spotlight Banner (Bottom-Right, holds ~1.2s when an NCT sounds!) */}
+        {/* Dedicated Dynamic Color-Key Tab (opens automatically ONLY when non-chord tones appear in view!) */}
         {(() => {
-          const recentNctIdx = visibleLead.findIndex(
-            (n) => isNonChordRelation(n.chord_relation) && musicSec >= n.start_sec - 0.15 && musicSec <= n.end_sec + 0.85
-          );
-          if (recentNctIdx < 0) return null;
-          const nct = visibleLead[recentNctIdx];
-          const nextN = recentNctIdx < visibleLead.length - 1 ? visibleLead[recentNctIdx + 1] : null;
-          const tag = (isZh ? NCT_LABEL_ZH[nct.chord_relation ?? ""] : NCT_LABEL_EN[nct.chord_relation ?? ""]) ?? "";
-          if (!tag) return null;
-          const bannerOp = interpolate(
-            musicSec,
-            [nct.start_sec - 0.15, nct.start_sec + 0.05, nct.end_sec + 0.55, nct.end_sec + 0.85],
-            [0, 1, 1, 0],
-            { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
-          );
+          const presentSet = new Set<string>();
+          const activeSet = new Set<string>();
+          for (const n of visibleLead) {
+            if (isNonChordRelation(n.chord_relation) && n.chord_relation) {
+              presentSet.add(n.chord_relation);
+              if (musicSec >= n.start_sec - 0.12 && musicSec <= n.end_sec + 0.45) {
+                activeSet.add(n.chord_relation);
+              }
+            }
+          }
+          const orderedTypes = Object.keys(NCT_LABEL_ZH).filter((k) => presentSet.has(k));
+          if (orderedTypes.length === 0) return null;
+
           return (
             <div
               style={{
                 position: "absolute",
-                right: 20,
+                right: 18,
                 bottom: 14,
-                opacity: bannerOp,
                 display: "flex",
                 alignItems: "center",
-                gap: 10,
-                padding: "9px 20px",
-                borderRadius: 999,
-                backgroundColor: "rgba(15, 20, 36, 0.94)",
-                border: "2px solid #F472B6",
-                boxShadow: "0 0 24px rgba(244, 114, 182, 0.35)",
+                gap: 12,
+                padding: "8px 18px",
+                borderRadius: 16,
+                backgroundColor: "rgba(13, 18, 30, 0.94)",
+                border: `1.5px solid ${activeSet.size > 0 ? "#67E8F9" : theme.border}`,
+                boxShadow:
+                  activeSet.size > 0
+                    ? "0 10px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(6, 182, 212, 0.25)"
+                    : "0 10px 28px rgba(0, 0, 0, 0.4)",
                 fontFamily: SANS_FONT,
-                fontSize: 17,
-                fontWeight: 800,
-                color: "#F9FAFB",
               }}
             >
-              <span style={{ color: "#F472B6", fontSize: 18 }}>◆</span>
-              <span style={{ color: "#67E8F9" }}>{tag}</span>
-              <span style={{ fontFamily: "monospace", color: "#FDE047" }}>{nct.pitch_name}</span>
-              {nextN && nextN.start_sec - nct.end_sec < 1.2 && (
-                <span style={{ color: "#E2E8F0" }}>
-                  {isZh ? `→ 解决至 ${nextN.pitch_name}` : `→ resolves to ${nextN.pitch_name}`}
-                </span>
-              )}
+              <span
+                style={{
+                  fontSize: 14,
+                  fontWeight: 800,
+                  color: "#94A3B8",
+                  paddingRight: 10,
+                  borderRight: `1px solid ${theme.border}`,
+                  letterSpacing: 0.4,
+                }}
+              >
+                {isZh ? "非和弦音色标" : "NCT COLOR KEY"}
+              </span>
+              {orderedTypes.map((rel) => {
+                const st = NCT_STYLE[rel] ?? DEFAULT_NCT_STYLE;
+                const label = isZh ? (NCT_LABEL_ZH[rel] ?? rel) : (NCT_LABEL_EN[rel] ?? rel);
+                const isLit = activeSet.has(rel);
+                return (
+                  <div
+                    key={`nct_tab_${rel}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 9,
+                      padding: "5px 14px",
+                      borderRadius: 10,
+                      backgroundColor: isLit ? st.bg : "rgba(255, 255, 255, 0.04)",
+                      border: `2px solid ${isLit ? st.glow : `${st.main}66`}`,
+                      boxShadow: isLit ? `0 0 18px ${st.main}55` : "none",
+                      transform: `scale(${isLit ? 1.06 : 1})`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: 4,
+                        backgroundColor: isLit ? st.glow : st.main,
+                        boxShadow: isLit ? `0 0 10px ${st.glow}` : "none",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: 17,
+                        fontWeight: 800,
+                        color: isLit ? "#FFFFFF" : "#E2E8F0",
+                      }}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           );
         })()}
