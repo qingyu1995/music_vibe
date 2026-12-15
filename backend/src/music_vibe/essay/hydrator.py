@@ -36,7 +36,9 @@ def slice_ir_for_measures(ir: MusicalIR, start_m: int, end_m: int) -> MusicalIR:
         ]
 
     # Re-number sliced bars to 1..k for clean standalone engraving while preserving original timestamps
-    offset = start_m - 1
+    # (a sliced pickup bar keeps number 0 so it is still engraved as a short anacrusis bar)
+    has_pickup = bool(measures) and measures[0].is_pickup
+    offset = start_m if has_pickup else start_m - 1
     renumbered_measures = [
         m.model_copy(update={"number": m.number - offset})
         for m in measures
@@ -71,7 +73,11 @@ def slice_ir_for_measures(ir: MusicalIR, start_m: int, end_m: int) -> MusicalIR:
             feel=ir.metadata.feel,
             global_key=ir.metadata.global_key,
         ),
-        timeline=Timeline(measures=renumbered_measures),
+        timeline=Timeline(
+            measures=renumbered_measures,
+            beats_per_bar=ir.timeline.beats_per_bar,
+            pickup_beats=ir.timeline.pickup_beats if has_pickup else 0,
+        ),
         harmony=sliced_harmony,
         tracks=sliced_tracks,
     )
@@ -85,7 +91,9 @@ def _validate_citation(
     max_measure: int,
 ) -> CitationRef:
     measure_map = {m.number: m for m in ir.timeline.measures}
-    if start_m < 1 or end_m < start_m or end_m > max_measure:
+    # Bar 0 is a valid citation target only when the track has a pickup (anacrusis) bar.
+    min_measure = 0 if 0 in measure_map else 1
+    if start_m < min_measure or end_m < start_m or end_m > max_measure:
         return CitationRef(
             token=token,
             start_measure=start_m,
@@ -93,7 +101,7 @@ def _validate_citation(
             start_sec=0.0,
             end_sec=0.0,
             valid=False,
-            reason=f"Measure range m.{start_m}–{end_m} is outside track bounds (1..{max_measure}).",
+            reason=f"Measure range m.{start_m}–{end_m} is outside track bounds ({min_measure}..{max_measure}).",
         )
 
     m_start = measure_map.get(start_m)

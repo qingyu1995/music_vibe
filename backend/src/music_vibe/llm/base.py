@@ -17,8 +17,20 @@ def build_fact_pack(ir: MusicalIR, profile: GenreProfile) -> str:
         "title": ir.metadata.title,
         "genre_profile": profile.display_name,
         "key": ir.metadata.global_key.label,
+        "key_confidence": ir.metadata.global_key.confidence,
         "bpm": ir.metadata.bpm_global,
         "time_signature": ir.metadata.time_signature,
+        "pickup_beats": ir.timeline.pickup_beats,
+        "meter_confidence": ir.timeline.meter_confidence,
+        "key_regions": [
+            {
+                "start_measure": r.start_measure,
+                "end_measure": r.end_measure,
+                "key": r.label,
+                "confidence": r.confidence,
+            }
+            for r in ir.key_regions
+        ],
         "feel": ir.metadata.feel.model_dump(),
         "has_vocals": ir.vocal_analysis.present,
         "sections": [s.model_dump() for s in ir.sections],
@@ -26,12 +38,19 @@ def build_fact_pack(ir: MusicalIR, profile: GenreProfile) -> str:
         "harmony": [
             {
                 "measure": c.measure,
+                "beat": c.beat,
+                "duration_beats": c.duration_beats,
                 "symbol": c.symbol,
+                "bass": c.bass,
+                "inversion": c.inversion,
                 "roman_numeral": c.roman_numeral,
                 "function": c.function,
+                "secondary_target": c.secondary_target,
+                "key_context": c.key_context,
                 "recommended_scale": c.recommended_scale,
+                "confidence": c.confidence,
             }
-            for c in ir.harmony
+            for c in ir.harmonic_events()
         ],
         "vocal_analysis": ir.vocal_analysis.model_dump() if ir.vocal_analysis.present else None,
         "theory_findings": [f.model_dump() for f in ir.theory_findings],

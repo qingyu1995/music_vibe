@@ -26,6 +26,8 @@ class FeelInfo(BaseModel):
 class KeyInfo(BaseModel):
     tonic: str = "C"
     mode: str = "major"
+    # 0..1 estimator confidence (None = unknown / user-provided)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
     @property
     def label(self) -> str:
@@ -59,11 +61,34 @@ class MeasureInfo(BaseModel):
     end_sec: float
     time_signature: str = "4/4"
     key: str = "C major"
+    # True for an anacrusis (partial bar before the first full downbeat), numbered 0 like a score
+    is_pickup: bool = False
 
 
 class Timeline(BaseModel):
     beats: list[BeatEvent] = Field(default_factory=list)
     measures: list[MeasureInfo] = Field(default_factory=list)
+    beats_per_bar: int = Field(default=4, ge=1, le=12)
+    pickup_beats: int = Field(default=0, ge=0)
+    # 0..1 confidences of the meter (beats per bar) and downbeat phase estimates
+    meter_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    downbeat_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class KeyRegion(BaseModel):
+    """A contiguous span of measures sharing one local tonal center (modulations / key changes)."""
+
+    start_measure: int
+    end_measure: int
+    start_sec: float
+    end_sec: float
+    tonic: str
+    mode: str
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @property
+    def label(self) -> str:
+        return f"{self.tonic} {self.mode}"
 
 
 class SectionInfo(BaseModel):
@@ -102,6 +127,15 @@ class ChordEvent(BaseModel):
     function: str = ""
     jazz_tags: list[str] = Field(default_factory=list)
     recommended_scale: str | None = None
+    duration_beats: float | None = None
+    # 0 = root position, 1 = 1st inversion (3rd in bass), 2 = 2nd (5th), 3 = 3rd (7th); None = non-chord-tone bass
+    inversion: int | None = 0
+    # Tonicized target for applied chords, e.g. "V" for V7/V (secondary dominant)
+    secondary_target: str | None = None
+    # True when this event only re-states the chord held over from the previous bar (lead-sheet
+    # convenience so every bar shows a symbol). Harmonic analyzers skip continuation events.
+    is_continuation: bool = False
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class JianpuNote(BaseModel):
@@ -188,8 +222,20 @@ class MusicalIR(BaseModel):
     progressions: list[ProgressionInfo] = Field(default_factory=list)
     tracks: list[TrackNotes] = Field(default_factory=list)
     harmony: list[ChordEvent] = Field(default_factory=list)
+    key_regions: list[KeyRegion] = Field(default_factory=list)
     vocal_analysis: VocalAnalysis = Field(default_factory=VocalAnalysis)
     theory_findings: list[TheoryFinding] = Field(default_factory=list)
+
+    def key_for_measure(self, measure: int) -> KeyInfo:
+        """Local key at a measure (falls back to the global key when no region covers it)."""
+        for region in self.key_regions:
+            if region.start_measure <= measure <= region.end_measure:
+                return KeyInfo(tonic=region.tonic, mode=region.mode, confidence=region.confidence)
+        return self.metadata.global_key
+
+    def harmonic_events(self) -> list[ChordEvent]:
+        """Chord changes only (drops bar-line continuation re-statements of a held chord)."""
+        return [c for c in self.harmony if not c.is_continuation]
 
 
 class ChordOverride(BaseModel):
@@ -222,7 +268,21 @@ def apply_overrides(ir: MusicalIR, overrides: OverridesPatch | None) -> MusicalI
 
     patched = deepcopy(ir)
     if overrides.global_key is not None:
+        old_label = patched.metadata.global_key.label
         patched.metadata.global_key = overrides.global_key
+        # Regions that inherited the (mis-detected) global key follow the user's correction
+        for region in patched.key_regions:
+            if region.label == old_label:
+                region.tonic = overrides.global_key.tonic
+                region.mode = overrides.global_key.mode
+                region.confidence = None
+        new_label = overrides.global_key.label
+        for measure in patched.timeline.measures:
+            if measure.key == old_label:
+                measure.key = new_label
+        for chord in patched.harmony:
+            if chord.key_context == old_label:
+                chord.key_context = new_label
     if overrides.bpm_global is not None:
         patched.metadata.bpm_global = overrides.bpm_global
     if overrides.genre_profile is not None:

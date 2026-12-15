@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from music_vibe.theory.ir import (
     ChordEvent,
+    KeyInfo,
     MusicalIR,
     ProgressionInfo,
     TheoryFinding,
@@ -125,6 +126,60 @@ def _quality_extension_suffix(quality: str) -> str:
     }.get(quality, "")
 
 
+QUALITY_INTERVALS: dict[str, tuple[int, ...]] = {
+    "maj": (0, 4, 7),
+    "min": (0, 3, 7),
+    "maj7": (0, 4, 7, 11),
+    "maj9": (0, 2, 4, 7, 11),
+    "min7": (0, 3, 7, 10),
+    "min9": (0, 2, 3, 7, 10),
+    "dom7": (0, 4, 7, 10),
+    "dom13": (0, 4, 7, 9, 10),
+    "dom7#11": (0, 4, 6, 7, 10),
+    "dom7alt": (0, 1, 3, 4, 8, 10),
+    "m7b5": (0, 3, 6, 10),
+    "dim7": (0, 3, 6, 9),
+    "dim": (0, 3, 6),
+    "maj_add9": (0, 2, 4, 7),
+    "sus4": (0, 5, 7),
+    "sus2": (0, 2, 7),
+}
+
+SEVENTH_QUALITIES = {"maj7", "maj9", "min7", "min9", "dom7", "dom13", "dom7#11", "dom7alt", "m7b5", "dim7"}
+
+MAJOR_SCALE = (0, 2, 4, 5, 7, 9, 11)
+# Natural + harmonic minor (raised 7th) so V and vii° count as diatonic in minor keys
+MINOR_SCALE = (0, 2, 3, 5, 7, 8, 10, 11)
+
+TRIAD_FIGURES = {1: "⁶", 2: "⁶₄"}
+SEVENTH_FIGURES = {1: "⁶₅", 2: "⁴₃", 3: "⁴₂"}
+
+
+def inversion_from_bass(root: str, quality: str, bass: str | None) -> int | None:
+    """0 = root position, 1/2/3 = 3rd/5th/7th in the bass, None = non-chord-tone (slash) bass."""
+    if not bass or bass == root:
+        return 0
+    iv = (TONIC_TO_PC.get(bass, 0) - TONIC_TO_PC.get(root, 0)) % 12
+    if iv not in QUALITY_INTERVALS.get(quality, (0, 4, 7)):
+        return None
+    if iv in {3, 4}:
+        return 1
+    if iv in {6, 7, 8}:
+        return 2
+    if iv in {9, 10, 11}:
+        return 3
+    return None
+
+
+def _figure_suffix(quality: str, inversion: int | None) -> tuple[str, bool]:
+    """Return (figured-bass suffix, replaces_plain_7) for an inverted chord."""
+    if not inversion:
+        return "", False
+    if quality in SEVENTH_QUALITIES:
+        return SEVENTH_FIGURES.get(inversion, ""), True
+    return TRIAD_FIGURES.get(inversion, ""), False
+
+
 def _roman_numeral_for_chord(chord: ChordEvent, tonic_pc: int, is_minor_key: bool) -> str:
     root_pc = TONIC_TO_PC.get(chord.root, 0)
     interval = (root_pc - tonic_pc) % 12
@@ -134,7 +189,53 @@ def _roman_numeral_for_chord(chord: ChordEvent, tonic_pc: int, is_minor_key: boo
         prefix = base[0] if base[0] in {"b", "#"} else ""
         letters = base[len(prefix) :].lower()
         base = f"{prefix}{letters}"
-    return f"{base}{_quality_extension_suffix(chord.quality)}"
+    ext = _quality_extension_suffix(chord.quality)
+    figure, replaces_7 = _figure_suffix(chord.quality, chord.inversion)
+    if replaces_7 and ext == "7":
+        ext = ""
+    return f"{base}{ext}{figure}"
+
+
+def _key_of(chord: ChordEvent, ir: MusicalIR) -> tuple[int, bool, KeyInfo]:
+    """Local key of a chord (its key_context region label), falling back to the global key."""
+    key = ir.metadata.global_key
+    if chord.key_context and " " in chord.key_context:
+        tonic, mode = chord.key_context.split(" ", 1)
+        if tonic in TONIC_TO_PC:
+            key = KeyInfo(tonic=tonic, mode=mode)
+    is_minor = key.mode.lower() in {"minor", "aeolian", "dorian"}
+    return TONIC_TO_PC.get(key.tonic, 0), is_minor, key
+
+
+def _chord_pcs(chord: ChordEvent) -> set[int]:
+    root_pc = TONIC_TO_PC.get(chord.root, 0)
+    return {(root_pc + iv) % 12 for iv in QUALITY_INTERVALS.get(chord.quality, (0, 4, 7))}
+
+
+def _is_diatonic(chord: ChordEvent, tonic_pc: int, is_minor: bool) -> bool:
+    scale = {(tonic_pc + iv) % 12 for iv in (MINOR_SCALE if is_minor else MAJOR_SCALE)}
+    # Judge on the core chord (triad + 7th); colour extensions don't make a chord chromatic
+    root_pc = TONIC_TO_PC.get(chord.root, 0)
+    core = {(root_pc + iv) % 12 for iv in QUALITY_INTERVALS.get(chord.quality, (0, 4, 7)) if iv in {0, 3, 4, 6, 7, 8, 9, 10, 11}}
+    return core <= scale
+
+
+def _sync_continuations(ir: MusicalIR) -> None:
+    """Bar-line continuation events mirror the analysis of the chord they re-state."""
+    source: ChordEvent | None = None
+    for c in ir.harmony:
+        if not c.is_continuation:
+            source = c
+            continue
+        if source is None:
+            continue
+        c.roman_numeral = source.roman_numeral
+        c.function = source.function
+        c.recommended_scale = source.recommended_scale
+        c.jazz_tags = list(source.jazz_tags)
+        c.secondary_target = source.secondary_target
+        c.progression_id = source.progression_id
+        c.progression_index = source.progression_index
 
 
 def _base_roman(roman: str) -> str:
@@ -172,7 +273,7 @@ def _jazz_chord_scale(chord: ChordEvent, interval: int, is_minor_key: bool) -> s
 
 
 class KeyModePass:
-    """Normalizes key context across measures/chords and refreshes movable-do Jianpu degrees."""
+    """Anchors local key context per measure/chord and refreshes movable-do Jianpu degrees."""
 
     id = "key_mode"
     depends_on: tuple[str, ...] = ()
@@ -184,23 +285,90 @@ class KeyModePass:
         key = ir.metadata.global_key
         key_label = key.label
         for measure in ir.timeline.measures:
-            measure.key = key_label
+            measure.key = ir.key_for_measure(measure.number).label
         for chord in ir.harmony:
-            chord.key_context = key_label
-            # Sync root/quality if user overrode chord symbol
+            chord.key_context = ir.key_for_measure(chord.measure).label
+            # Sync root/quality/bass/inversion if the user overrode the chord symbol
             parsed_root, parsed_qual, parsed_bass = parse_chord_symbol(chord.symbol)
             chord.root = parsed_root
             chord.quality = parsed_qual
-            if parsed_bass:
-                chord.bass = parsed_bass
+            chord.bass = parsed_bass or parsed_root
+            chord.inversion = inversion_from_bass(parsed_root, parsed_qual, parsed_bass)
         for track in ir.tracks:
             for note in track.notes:
+                # Jianpu headers are rendered in the global key, so degrees stay global-key relative
                 note.jianpu = midi_to_jianpu(note.midi, key)
-        return PassResult(pass_id=self.id, notes=[f"Key anchored to {key_label}"])
+        notes = [f"Key anchored to {key_label}"]
+        if len(ir.key_regions) > 1:
+            notes.append("Key regions: " + ", ".join(
+                f"m.{r.start_measure}-{r.end_measure} {r.label}" for r in ir.key_regions
+            ))
+        return PassResult(pass_id=self.id, notes=notes)
+
+
+class KeyCenterModulationPass:
+    """Reports key changes between local key regions, with a pivot chord when one exists."""
+
+    id = "key_center_modulation"
+    depends_on: tuple[str, ...] = ("key_mode",)
+
+    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
+        return len(ir.key_regions) > 1
+
+    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
+        ir.theory_findings = [f for f in ir.theory_findings if not f.id.startswith("find_mod_")]
+        added = 0
+        events = ir.harmonic_events()
+        for prev, nxt in zip(ir.key_regions, ir.key_regions[1:], strict=False):
+            p_pc = TONIC_TO_PC.get(prev.tonic, 0)
+            n_pc = TONIC_TO_PC.get(nxt.tonic, 0)
+            shift = (n_pc - p_pc) % 12
+            shift_txt = {1: "up a half step", 2: "up a whole step", 11: "down a half step", 10: "down a whole step",
+                         5: "to the subdominant", 7: "to the dominant", 3: "up a minor third", 9: "down a minor third",
+                         4: "up a major third", 8: "down a major third", 6: "by a tritone", 0: "to the parallel mode"}.get(shift, "")
+            # Pivot: last chord before the boundary that is diatonic in both keys
+            pivot = None
+            before = [c for c in events if c.measure < nxt.start_measure][-2:]
+            for c in reversed(before):
+                if _is_diatonic(c, p_pc, prev.mode == "minor") and _is_diatonic(c, n_pc, nxt.mode == "minor"):
+                    pivot = c
+                    break
+            summary = f"Key change from {prev.label} to {nxt.label} ({shift_txt}) at m.{nxt.start_measure}"
+            if pivot is not None:
+                old_rn = _roman_numeral_for_chord(pivot, p_pc, prev.mode == "minor")
+                new_rn = _roman_numeral_for_chord(pivot, n_pc, nxt.mode == "minor")
+                summary += f", pivoting on {pivot.symbol} ({old_rn} → {new_rn})."
+            else:
+                summary += " (direct modulation, no common pivot chord)."
+            ir.theory_findings.append(
+                TheoryFinding(
+                    id=f"find_mod_{nxt.start_measure}",
+                    category="harmony",
+                    type="modulation",
+                    importance=0.93,
+                    measure_range=(max(prev.end_measure - 1, prev.start_measure), nxt.start_measure),
+                    time_range=(
+                        next((m.start_sec for m in ir.timeline.measures
+                              if m.number == max(prev.end_measure - 1, prev.start_measure)), prev.start_sec),
+                        next((m.end_sec for m in ir.timeline.measures if m.number == nxt.start_measure), nxt.end_sec),
+                    ),
+                    recommended_visual_focus="chord_voicing",
+                    summary=summary,
+                    evidence={
+                        "from_key": prev.label,
+                        "to_key": nxt.label,
+                        "semitone_shift": shift,
+                        "pivot_chord": pivot.symbol if pivot else None,
+                        "confidence": nxt.confidence,
+                    },
+                )
+            )
+            added += 1
+        return PassResult(pass_id=self.id, findings_added=added)
 
 
 class FunctionalHarmonyPass:
-    """Computes Roman numerals, harmonic functions, cadences, and default chord-scales."""
+    """Roman numerals (with inversions) in the local key, functions, secondary dominants, cadences."""
 
     id = "functional_harmony"
     depends_on: tuple[str, ...] = ("key_mode",)
@@ -209,19 +377,23 @@ class FunctionalHarmonyPass:
         return len(ir.harmony) > 0
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        tonic_pc = TONIC_TO_PC.get(ir.metadata.global_key.tonic, 0)
-        is_minor = ir.metadata.global_key.mode.lower() in {"minor", "aeolian", "dorian"}
-
         # Clear stale auto-generated findings from prior override runs
         ir.theory_findings = [
-            f for f in ir.theory_findings if not f.id.startswith(("find_cad_", "find_borrow_", "find_jazz_", "find_prog_", "find_mel_"))
+            f
+            for f in ir.theory_findings
+            if not f.id.startswith(
+                ("find_cad_", "find_borrow_", "find_jazz_", "find_prog_", "find_mel_", "find_secdom_")
+            )
         ]
 
-        for chord in ir.harmony:
+        events = ir.harmonic_events()
+        for chord in events:
+            tonic_pc, is_minor, _ = _key_of(chord, ir)
             root_pc = TONIC_TO_PC.get(chord.root, 0)
             interval = (root_pc - tonic_pc) % 12
             chord.roman_numeral = _roman_numeral_for_chord(chord, tonic_pc, is_minor)
             chord.jazz_tags = []
+            chord.secondary_target = None
 
             base = _base_roman(chord.roman_numeral)
             if base in {"I", "i"}:
@@ -239,10 +411,14 @@ class FunctionalHarmonyPass:
 
             chord.recommended_scale = _jazz_chord_scale(chord, interval, is_minor)
 
-        # Cadence detection
+        secdom_added = self._mark_secondary_dominants(ir, events)
+
+        # Cadence detection over chord changes
         cadences_added = 0
-        for i in range(len(ir.harmony) - 1):
-            c1, c2 = ir.harmony[i], ir.harmony[i + 1]
+        for i in range(len(events) - 1):
+            c1, c2 = events[i], events[i + 1]
+            if c1.secondary_target:
+                continue
             b1, b2 = _base_roman(c1.roman_numeral), _base_roman(c2.roman_numeral)
             cad_type: str | None = None
             summary = ""
@@ -252,7 +428,7 @@ class FunctionalHarmonyPass:
             elif b1 == "V" and b2 in {"vi", "VI"}:
                 cad_type = "deceptive_cadence"
                 summary = f"Deceptive cadence {c1.symbol} ({c1.roman_numeral}) → {c2.symbol} ({c2.roman_numeral}) extends harmonic tension."
-            elif b1 in {"IV", "iv"} and b2 in {"I", "i"} and i >= len(ir.harmony) - 3:
+            elif b1 in {"IV", "iv"} and b2 in {"I", "i"} and i >= len(events) - 3:
                 cad_type = "plagal_cadence"
                 summary = f"Plagal resolution {c1.symbol} ({c1.roman_numeral}) → {c2.symbol} ({c2.roman_numeral})."
 
@@ -272,7 +448,73 @@ class FunctionalHarmonyPass:
                 )
                 cadences_added += 1
 
-        return PassResult(pass_id=self.id, findings_added=cadences_added)
+        _sync_continuations(ir)
+        return PassResult(pass_id=self.id, findings_added=cadences_added + secdom_added)
+
+    @staticmethod
+    def _mark_secondary_dominants(ir: MusicalIR, events: list[ChordEvent]) -> int:
+        """Applied chords: chromatic V(7) a 5th above / vii°(7) a half step below a non-tonic diatonic target."""
+        added = 0
+        for i in range(len(events) - 1):
+            cur, nxt = events[i], events[i + 1]
+            tonic_pc, is_minor, _ = _key_of(cur, ir)
+            r_cur = TONIC_TO_PC.get(cur.root, 0)
+            r_nxt = TONIC_TO_PC.get(nxt.root, 0)
+            target_iv = (r_nxt - tonic_pc) % 12
+            if target_iv == 0 or not _is_diatonic(nxt, tonic_pc, is_minor):
+                continue
+            is_dom_shape = cur.quality in {"maj", "dom7", "dom13", "dom7#11", "dom7alt", "maj_add9"}
+            is_lt_shape = cur.quality in {"dim", "dim7", "m7b5"}
+            kind: str | None = None
+            if is_dom_shape and (r_cur - r_nxt) % 12 == 7:
+                # Chromatic (e.g. D7 in C) or a dominant 7th on a non-V degree (e.g. C7 -> F in C)
+                if not _is_diatonic(cur, tonic_pc, is_minor) or (
+                    _is_dominant_quality(cur.quality) and (r_cur - tonic_pc) % 12 != 7
+                ):
+                    kind = "V"
+            elif is_lt_shape and (r_nxt - r_cur) % 12 == 1 and not _is_diatonic(cur, tonic_pc, is_minor):
+                kind = "vii"
+            if kind is None:
+                continue
+
+            target_rn = _base_roman(_roman_numeral_for_chord(nxt, tonic_pc, is_minor))
+            if kind == "V":
+                ext = _quality_extension_suffix(cur.quality) if _is_dominant_quality(cur.quality) else ""
+                head = "V"
+            else:
+                ext = {"dim": "°", "dim7": "°7", "m7b5": "ø7"}[cur.quality]
+                head = "vii"
+            figure, replaces_7 = _figure_suffix(cur.quality, cur.inversion)
+            if replaces_7 and ext.endswith("7"):
+                ext = ext[:-1]
+            cur.roman_numeral = f"{head}{ext}{figure}/{target_rn}"
+            cur.function = "secondary_dominant" if kind == "V" else "secondary_leading_tone"
+            cur.secondary_target = target_rn
+            if kind == "V":
+                cur.recommended_scale = f"{cur.root} Mixolydian b9 b13" if target_rn.islower() else f"{cur.root} Mixolydian"
+            if added < 4:
+                ir.theory_findings.append(
+                    TheoryFinding(
+                        id=f"find_secdom_{cur.measure}_{int(cur.beat)}",
+                        category="harmony",
+                        type="secondary_dominant",
+                        importance=0.87,
+                        measure_range=(cur.measure, nxt.measure),
+                        time_range=(cur.start_sec, nxt.end_sec),
+                        recommended_visual_focus="chord_voicing",
+                        summary=(
+                            f"Applied chord {cur.symbol} ({cur.roman_numeral}) tonicizes {nxt.symbol} "
+                            f"({target_rn}) for a brief pull away from {_key_of(cur, ir)[2].label}."
+                        ),
+                        evidence={
+                            "chords": [cur.symbol, nxt.symbol],
+                            "roman": [cur.roman_numeral, target_rn],
+                            "confidence": cur.confidence,
+                        },
+                    )
+                )
+                added += 1
+        return added
 
 
 class ModalInterchangePass:
@@ -285,10 +527,13 @@ class ModalInterchangePass:
         return len(ir.harmony) > 0
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        is_minor = ir.metadata.global_key.mode.lower() in {"minor", "aeolian"}
         added = 0
 
-        for chord in ir.harmony:
+        for chord in ir.harmonic_events():
+            if chord.secondary_target:
+                continue  # applied chords are tonicizations, not modal borrowing
+            _, is_minor, local_key = _key_of(chord, ir)
+            is_minor = local_key.mode.lower() in {"minor", "aeolian"}
             base = _base_roman(chord.roman_numeral)
             borrowed_desc: str | None = None
 
@@ -296,7 +541,7 @@ class ModalInterchangePass:
                 if base == "iv":
                     borrowed_desc = (
                         f"Borrowed minor subdominant {chord.symbol} ({chord.roman_numeral}) from parallel "
-                        f"{ir.metadata.global_key.tonic} minor creates nostalgic, bittersweet pull."
+                        f"{local_key.tonic} minor creates nostalgic, bittersweet pull."
                     )
                 elif base == "bVI":
                     borrowed_desc = (
@@ -334,6 +579,7 @@ class ModalInterchangePass:
                     )
                     added += 1
 
+        _sync_continuations(ir)
         return PassResult(pass_id=self.id, findings_added=added)
 
 
@@ -347,9 +593,10 @@ class JazzHarmonyPass:
         return len(ir.harmony) >= 2
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        tonic_pc = TONIC_TO_PC.get(ir.metadata.global_key.tonic, 0)
         added = 0
-        chords = ir.harmony
+        chords = ir.harmonic_events()
+        if len(chords) < 2:
+            return PassResult(pass_id=self.id, findings_added=0)
 
         # 1. Detect ii-V-I chains (local or global)
         for i in range(len(chords) - 2):
@@ -390,6 +637,7 @@ class JazzHarmonyPass:
         for i in range(len(chords)):
             cur = chords[i]
             nxt = chords[i + 1] if i + 1 < len(chords) else chords[0]
+            tonic_pc, _, local_key = _key_of(cur, ir)
             r_cur = TONIC_TO_PC.get(cur.root, 0)
             r_nxt = TONIC_TO_PC.get(nxt.root, 0)
             is_local_sub = _is_dominant_quality(cur.quality) and (r_cur - r_nxt) % 12 == 1
@@ -399,10 +647,10 @@ class JazzHarmonyPass:
                 if "tritone_sub" not in cur.jazz_tags:
                     cur.jazz_tags.append("tritone_sub")
                 orig_v_pc = (r_cur + 6) % 12
-                use_flats = ir.metadata.global_key.tonic in {"F", "Bb", "Eb", "Ab", "Db", "Gb"}
+                use_flats = local_key.tonic in {"F", "Bb", "Eb", "Ab", "Db", "Gb"}
                 orig_v = (PC_FLATS if use_flats else PC_SHARPS)[orig_v_pc] + "7"
-                target_root = nxt.root if is_local_sub else ir.metadata.global_key.tonic
-                target_sym = nxt.symbol if is_local_sub else ir.metadata.global_key.label
+                target_root = nxt.root if is_local_sub else local_key.tonic
+                target_sym = nxt.symbol if is_local_sub else local_key.label
                 cur.recommended_scale = f"{cur.root} Lydian Dominant"
                 if added < 6:
                     ir.theory_findings.append(
@@ -443,6 +691,7 @@ class JazzHarmonyPass:
                     )
                     added += 1
 
+        _sync_continuations(ir)
         return PassResult(pass_id=self.id, findings_added=added)
 
 
@@ -453,14 +702,15 @@ class ProgressionPatternPass:
     depends_on: tuple[str, ...] = ("functional_harmony",)
 
     def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
-        return len(ir.harmony) >= 3
+        return len(ir.harmonic_events()) >= 3
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
         ir.progressions = []
         added = 0
+        events = ir.harmonic_events()
 
-        for start in range(0, len(ir.harmony), 4):
-            chunk = ir.harmony[start : start + 4]
+        for start in range(0, len(events), 4):
+            chunk = events[start : start + 4]
             if len(chunk) < 2:
                 continue
             romans = [c.roman_numeral or c.symbol for c in chunk]
@@ -483,7 +733,7 @@ class ProgressionPatternPass:
 
         if added > 0:
             first = ir.progressions[0]
-            first_chords = [c for c in ir.harmony if c.progression_id == first.id]
+            first_chords = [c for c in events if c.progression_id == first.id]
             if first_chords:
                 ir.theory_findings.append(
                     TheoryFinding(
@@ -498,6 +748,7 @@ class ProgressionPatternPass:
                         evidence={"roman_sequence": first.roman_sequence, "chords": [c.symbol for c in first_chords]},
                     )
                 )
+        _sync_continuations(ir)
         return PassResult(pass_id=self.id, findings_added=added)
 
     @staticmethod
@@ -537,7 +788,18 @@ class MelodicContourPass:
         return any(len(t.notes) > 0 for t in ir.tracks)
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
-        chord_by_measure = {c.measure: c for c in ir.harmony}
+        changes = sorted(ir.harmony, key=lambda c: c.start_sec)
+
+        def chord_at(note_start: float, measure: int) -> ChordEvent | None:
+            active = None
+            for c in changes:
+                if c.start_sec <= note_start + 1e-3:
+                    active = c
+                else:
+                    break
+            if active is None:
+                active = next((c for c in changes if c.measure == measure), None)
+            return active
         chord_tone_count = 0
         tension_count = 0
         total_notes = 0
@@ -545,7 +807,7 @@ class MelodicContourPass:
         for track in ir.tracks:
             for note in track.notes:
                 total_notes += 1
-                chord = chord_by_measure.get(note.measure)
+                chord = chord_at(note.start_sec, note.measure)
                 if not chord:
                     continue
                 root_pc = TONIC_TO_PC.get(chord.root, 0)
@@ -603,7 +865,9 @@ class NeoSoulVoicingPass:
 
     def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
         added = 0
-        chords = ir.harmony
+        chords = ir.harmonic_events()
+        if len(chords) < 2:
+            return PassResult(pass_id=self.id, findings_added=0)
 
         # 1. Lush extended color-chord density (maj9, min9, dom13, maj7, min7)
         extended = [

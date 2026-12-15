@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import librosa
@@ -68,9 +69,12 @@ def extract_rhythm_and_timeline(
     drums_path: Path,
     profile: GenreProfile,
     *,
-    beats_per_bar: int = 4,
+    beats_per_bar: int | None = None,
 ) -> tuple[float, FeelInfo, Timeline]:
-    """Track beats, tempo, swing feel, and measure boundaries from audio."""
+    """Track beats, tempo, swing feel, meter, downbeats, and measure boundaries from audio.
+
+    ``beats_per_bar=None`` auto-detects 4/4 vs 3/4; pass an int to force a meter.
+    """
     sr = prepared.sample_rate
     y_full, _ = librosa.load(str(prepared.mono_path), sr=sr, mono=True)
     y_drums, _ = (
@@ -107,8 +111,9 @@ def extract_rhythm_and_timeline(
 
     # Fallback / regularization if clip is very short or quiet
     sec_per_beat = 60.0 / max(bpm, 60.0)
-    if len(beat_times) < beats_per_bar:
-        n_beats = max(beats_per_bar * 2, round(max(prepared.duration_sec, 4.0) / sec_per_beat))
+    min_bar = beats_per_bar or 4
+    if len(beat_times) < min_bar:
+        n_beats = max(min_bar * 2, round(max(prepared.duration_sec, 4.0) / sec_per_beat))
         beat_times = [round(i * sec_per_beat, 3) for i in range(n_beats)]
     else:
         # Back-fill missed opening downbeat(s) so bar 1 stays phase-aligned to t=0
@@ -123,42 +128,225 @@ def extract_rhythm_and_timeline(
 
     feel = _estimate_swing_ratio(onset_env, beat_frames, profile=profile)
 
+    if beats_per_bar is None:
+        meter_est = estimate_meter_and_downbeats(beat_times, y_full, sr, hop_length=hop_length)
+    else:
+        meter_est = estimate_meter_and_downbeats(
+            beat_times, y_full, sr, hop_length=hop_length, candidate_meters=(beats_per_bar,)
+        )
+
+    timeline = build_timeline_from_beats(
+        beat_times,
+        beats_per_bar=meter_est.beats_per_bar,
+        pickup_beats=meter_est.pickup_beats,
+        duration_sec=prepared.duration_sec,
+        sec_per_beat=sec_per_beat,
+    )
+    timeline.meter_confidence = meter_est.meter_confidence
+    timeline.downbeat_confidence = meter_est.downbeat_confidence
+    return round(bpm, 1), feel, timeline
+
+
+@dataclass(frozen=True)
+class MeterEstimate:
+    beats_per_bar: int
+    pickup_beats: int
+    meter_confidence: float
+    downbeat_confidence: float
+
+
+def _beat_sync_mean(feature: np.ndarray, frames: np.ndarray) -> np.ndarray:
+    """Average a (d, T) feature over each inter-beat span -> (d, n_beats)."""
+    n_frames = feature.shape[1]
+    out = np.zeros((feature.shape[0], len(frames)), dtype=np.float64)
+    for i, f0 in enumerate(frames):
+        f0 = int(min(max(f0, 0), n_frames - 1))
+        f1 = int(frames[i + 1]) if i + 1 < len(frames) else n_frames
+        f1 = int(min(max(f1, f0 + 1), n_frames))
+        out[:, i] = np.mean(feature[:, f0:f1], axis=1)
+    return out
+
+
+def _zscore(x: np.ndarray, min_sd: float = 1e-9) -> np.ndarray:
+    """Standardize; `min_sd` keeps near-constant (evidence-free) signals from being blown up."""
+    sd = max(float(np.std(x)), min_sd)
+    return (x - float(np.mean(x))) / sd if sd > 1e-9 else np.zeros_like(x)
+
+
+def estimate_meter_and_downbeats(
+    beat_times: list[float],
+    y: np.ndarray,
+    sr: int,
+    *,
+    hop_length: int = 512,
+    candidate_meters: tuple[int, ...] = (4, 3),
+) -> MeterEstimate:
+    """Pick beats-per-bar and the downbeat phase from beat-synchronous accent evidence.
+
+    Downbeats are where (a) harmony tends to change (chroma novelty), (b) the bass/kick
+    re-articulates (low-band onset), and (c) the overall accent is strongest. Every candidate
+    (meter, phase) is scored by the contrast between its downbeats and its other beats; 4/4 is
+    preferred unless triple meter is clearly better. Beats before the first chosen downbeat
+    form the pickup (anacrusis).
+    """
+    n = len(beat_times)
+    default = MeterEstimate(candidate_meters[0], 0, 0.0, 0.0)
+    if n < 2 * max(candidate_meters) or y.size < 2048:
+        return default
+
+    frames = librosa.time_to_frames(np.asarray(beat_times), sr=sr, hop_length=hop_length)
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=hop_length)
+    onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop_length)
+    low_onset = librosa.onset.onset_strength(
+        y=y, sr=sr, hop_length=hop_length, fmax=180.0, n_mels=32
+    )
+    rms = librosa.feature.rms(y=y, hop_length=hop_length)[0]
+
+    beat_chroma = _beat_sync_mean(chroma, frames)
+    norms = np.linalg.norm(beat_chroma, axis=0) + 1e-9
+    unit = beat_chroma / norms
+    novelty = np.zeros(n)
+    novelty[1:] = 1.0 - np.sum(unit[:, 1:] * unit[:, :-1], axis=0)
+
+    def at_beat(env: np.ndarray) -> np.ndarray:
+        idx = np.clip(frames, 0, len(env) - 1)
+        # Small tolerance window around the tracked beat
+        return np.array([float(np.max(env[max(0, i - 2) : i + 3])) for i in idx])
+
+    low_at, on_at = at_beat(low_onset), at_beat(onset)
+    accent = (
+        0.55 * _zscore(novelty, min_sd=0.03)
+        + 0.30 * _zscore(low_at, min_sd=0.15 * float(np.mean(low_at)) + 1e-6)
+        + 0.15 * _zscore(on_at, min_sd=0.15 * float(np.mean(on_at)) + 1e-6)
+    )
+
+    # Ignore leading silence when deciding where the music (and the first downbeat) starts
+    beat_rms = np.array([float(rms[min(int(f), len(rms) - 1)]) for f in frames])
+    loud = beat_rms > 0.1 * (float(np.max(beat_rms)) + 1e-9)
+    first_active = int(np.argmax(loud)) if np.any(loud) else 0
+    active = np.arange(n) >= first_active
+
+    scores: dict[tuple[int, int], float] = {}
+    for meter in candidate_meters:
+        for phase in range(meter):
+            is_db = ((np.arange(n) - phase) % meter == 0) & active
+            others = (~is_db) & active
+            if is_db.sum() < 2 or others.sum() < 2:
+                continue
+            scores[(meter, phase)] = float(np.mean(accent[is_db]) - np.mean(accent[others]))
+    if not scores:
+        return default
+
+    best_by_meter = {
+        m: max(((p, s) for (mm, p), s in scores.items() if mm == m), key=lambda t: t[1])
+        for m in {k[0] for k in scores}
+    }
+    chosen = candidate_meters[0]
+    if len(best_by_meter) > 1:
+        primary = best_by_meter[candidate_meters[0]][1]
+        for m in candidate_meters[1:]:
+            if m in best_by_meter and best_by_meter[m][1] > primary * 1.25 + 0.08:
+                chosen = m
+    other_best = max((s for m, (_, s) in best_by_meter.items() if m != chosen), default=0.0)
+    chosen_phase, chosen_score = best_by_meter[chosen]
+
+    meter_conf = float(np.clip((chosen_score - other_best) / (abs(chosen_score) + 0.25), 0.0, 1.0))
+    if len(best_by_meter) == 1:
+        meter_conf = 1.0
+    phase_scores = sorted((s for (m, _), s in scores.items() if m == chosen), reverse=True)
+    second_phase = phase_scores[1] if len(phase_scores) > 1 else 0.0
+    db_conf = float(np.clip((chosen_score - second_phase) / (abs(chosen_score) + 0.25), 0.0, 1.0))
+
+    # Prior: music usually starts on a downbeat. Only declare a pickup when its phase clearly
+    # beats the "no pickup" phase (otherwise static or ambiguous material grows a fake anacrusis).
+    no_pickup_phase = first_active % chosen
+    if chosen_phase != no_pickup_phase:
+        np_score = scores.get((chosen, no_pickup_phase))
+        too_short = (n - first_active) < 3 * chosen
+        # A half-bar shift (beat 3 heard as beat 1 in 4/4) is the classic confusion when the
+        # harmony changes twice per bar, so it needs a much larger margin.
+        half_bar = chosen % 2 == 0 and (chosen_phase - no_pickup_phase) % chosen == chosen // 2
+        margin = 0.45 if half_bar else 0.20
+        if too_short or (
+            np_score is not None and (chosen_score - np_score < margin or chosen_score < 0.30)
+        ):
+            chosen_phase = no_pickup_phase
+            db_conf = min(db_conf, 0.3)
+
+    # First downbeat at/after the musical onset; everything before it is pickup (or silence)
+    first_db = first_active + ((chosen_phase - first_active) % chosen)
+    return MeterEstimate(
+        beats_per_bar=chosen,
+        pickup_beats=int(first_db),
+        meter_confidence=round(meter_conf, 3),
+        downbeat_confidence=round(db_conf, 3),
+    )
+
+
+def build_timeline_from_beats(
+    beat_times: list[float],
+    *,
+    beats_per_bar: int,
+    pickup_beats: int,
+    duration_sec: float,
+    sec_per_beat: float,
+) -> Timeline:
+    """Group beats into bars. Beats before the first downbeat form pickup bar 0 (score convention)."""
     beats: list[BeatEvent] = []
     measures: list[MeasureInfo] = []
-    total_bars = max(1, (len(beat_times) + beats_per_bar - 1) // beats_per_bar)
+    ts = f"{beats_per_bar}/4"
 
-    for bar_idx in range(total_bars):
-        b_start = bar_idx * beats_per_bar
-        b_slice = beat_times[b_start : b_start + beats_per_bar]
+    def bar_end(next_idx: int, start_sec: float, n_beats: int) -> float:
+        if next_idx < len(beat_times):
+            return round(float(beat_times[next_idx]), 3)
+        return round(max(duration_sec, start_sec + n_beats * sec_per_beat), 3)
+
+    groups: list[tuple[int, int, bool]] = []  # (measure number, first beat index, is_pickup)
+    if pickup_beats > 0:
+        groups.append((0, 0, True))
+    idx = pickup_beats
+    number = 1
+    while idx < len(beat_times):
+        groups.append((number, idx, False))
+        idx += beats_per_bar
+        number += 1
+
+    for g_i, (number, b_start, is_pickup) in enumerate(groups):
+        b_stop = groups[g_i + 1][1] if g_i + 1 < len(groups) else len(beat_times)
+        b_slice = beat_times[b_start:b_stop]
         if not b_slice:
-            break
+            continue
         start_sec = round(float(b_slice[0]), 3)
-        if b_start + beats_per_bar < len(beat_times):
-            end_sec = round(float(beat_times[b_start + beats_per_bar]), 3)
-        else:
-            end_sec = round(max(prepared.duration_sec, start_sec + len(b_slice) * sec_per_beat), 3)
-
         measures.append(
             MeasureInfo(
-                number=bar_idx + 1,
+                number=number,
                 start_sec=start_sec,
-                end_sec=end_sec,
-                time_signature=f"{beats_per_bar}/4",
+                end_sec=bar_end(b_stop, start_sec, len(b_slice)),
+                time_signature=ts,
                 key="",
+                is_pickup=is_pickup,
             )
         )
-        for beat_in_bar, bt in enumerate(b_slice, start=1):
+        # Pickup beats are counted from the end of the bar (e.g. a 1-beat pickup in 4/4 is beat 4)
+        offset = max(0, beats_per_bar - len(b_slice)) if is_pickup else 0
+        for j, bt in enumerate(b_slice):
+            beat_in_bar = offset + j + 1
             beats.append(
                 BeatEvent(
-                    index=b_start + beat_in_bar - 1,
+                    index=b_start + j,
                     time_sec=round(float(bt), 3),
-                    measure=bar_idx + 1,
+                    measure=number,
                     beat_in_measure=beat_in_bar,
                     is_downbeat=(beat_in_bar == 1),
                 )
             )
 
-    return round(bpm, 1), feel, Timeline(beats=beats, measures=measures)
+    return Timeline(
+        beats=beats,
+        measures=measures,
+        beats_per_bar=beats_per_bar,
+        pickup_beats=pickup_beats,
+    )
 
 
 def segment_form(
@@ -178,8 +366,8 @@ def segment_form(
             SectionInfo(
                 id="sec_1",
                 label="Head (A1)" if profile.id == "jazz" else "Main Section",
-                start_measure=1,
-                end_measure=n_bars,
+                start_measure=measures[0].number,
+                end_measure=measures[-1].number,
                 start_sec=measures[0].start_sec,
                 end_sec=measures[-1].end_sec,
                 recommended_visual_focus=(

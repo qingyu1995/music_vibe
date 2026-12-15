@@ -146,7 +146,7 @@ def benchmark(markdown_out: Path | None, json_out: Path | None) -> None:
     """Profile laptop RAM, stage latency, and Pop/Jazz/R&B musical accuracy."""
     from music_vibe.bench import render_benchmark_markdown, run_laptop_benchmark
 
-    click.echo("Running Music Vibe sequential laptop benchmark (Pop, Jazz, R&B/Neo-Soul)...")
+    click.echo("Running Music Vibe sequential laptop benchmark (genre + timeline & harmony scenarios)...")
     report = run_laptop_benchmark()
     md = render_benchmark_markdown(report)
     click.echo(md)
@@ -158,6 +158,70 @@ def benchmark(markdown_out: Path | None, json_out: Path | None) -> None:
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
         click.echo(f"Saved JSON benchmark report to {json_out}")
+
+
+@main.command()
+@click.option("--audio", "audio_path", type=click.Path(exists=True, path_type=Path), required=True, help="Audio file to analyze.")
+@click.option("--chords", "chords_lab", type=click.Path(exists=True, path_type=Path), required=True, help="Reference chord .lab (start end label; Harte or lead-sheet symbols).")
+@click.option("--beats", "beats_file", type=click.Path(exists=True, path_type=Path), default=None, help="Reference beats (time [position-in-bar]; 1 = downbeat).")
+@click.option("--key", "global_key", default=None, help='Reference global key, e.g. "Eb major" or "C:min".')
+@click.option("--key-regions", "key_regions_lab", type=click.Path(exists=True, path_type=Path), default=None, help="Reference local-key .lab (start end Eb:maj).")
+@click.option("--pickup-beats", type=int, default=None, help="Reference anacrusis length in beats.")
+@click.option("--profile", "profile_id", default="modern_pop", show_default=True, help="Genre profile id.")
+@click.option("--json-out", type=click.Path(path_type=Path), default=None, help="Optional path to save metrics JSON.")
+def evaluate(
+    audio_path: Path,
+    chords_lab: Path,
+    beats_file: Path | None,
+    global_key: str | None,
+    key_regions_lab: Path | None,
+    pickup_beats: int | None,
+    profile_id: str,
+    json_out: Path | None,
+) -> None:
+    """Score timeline & harmony facts on a real annotated recording (mir_eval / MIREX metrics)."""
+    import json
+    import tempfile
+
+    from music_vibe.bench.annotations import (
+        HAVE_MIR_EVAL,
+        ReferenceAnnotation,
+        evaluate_ir,
+        load_beats,
+        load_chord_lab,
+        load_key_regions,
+        parse_key_label,
+    )
+    from music_vibe.mir import LocalPythonMIRRunner
+    from music_vibe.profiles import default_profile_registry
+    from music_vibe.theory import default_analyzer_registry
+
+    if not HAVE_MIR_EVAL:
+        click.echo("mir_eval not installed: only chord-root overlap will be reported (pip install 'music-vibe[eval]').")
+    beats = downbeats = None
+    bpb = None
+    if beats_file is not None:
+        beats, downbeats, bpb = load_beats(beats_file)
+    ref = ReferenceAnnotation(
+        chords=load_chord_lab(chords_lab),
+        beats=beats,
+        downbeats=downbeats,
+        beats_per_bar=bpb,
+        pickup_beats=pickup_beats,
+        global_key=parse_key_label(global_key) if global_key else None,
+        key_regions=load_key_regions(key_regions_lab) if key_regions_lab else [],
+    )
+    profile = default_profile_registry.get(profile_id)
+    with tempfile.TemporaryDirectory(prefix="mv_eval_") as tmp:
+        ir = LocalPythonMIRRunner().extract(audio_path, audio_path.stem, profile, Path(tmp))
+        default_analyzer_registry.run_all(ir, profile)
+    metrics = evaluate_ir(ir, ref)
+    for k, v in metrics.items():
+        click.echo(f"{k:28s} {v}")
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        click.echo(f"Saved metrics to {json_out}")
 
 
 if __name__ == "__main__":

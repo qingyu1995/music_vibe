@@ -1,4 +1,4 @@
-"""Genre-adaptive Pop & Jazz chord recognition and Krumhansl-Schmuckler key detection."""
+"""Genre-adaptive beat-level Pop & Jazz chord recognition, inversions, and key detection."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 from music_vibe.mir.audio_prep import PreparedAudio
 from music_vibe.mir.stems import StemBundle
 from music_vibe.profiles.base import GenreProfile
-from music_vibe.theory.ir import ChordEvent, KeyInfo, MeasureInfo
+from music_vibe.theory.ir import ChordEvent, KeyInfo, KeyRegion, MeasureInfo, Timeline
 from music_vibe.theory.music_utils import PC_FLATS, PC_SHARPS
 
 # Keys conventionally spelled with flats
@@ -108,17 +108,8 @@ def estimate_global_key_from_chroma(
     return KeyInfo(tonic=tonic, mode=best_mode)
 
 
-def _refine_key_with_cadences(
-    key_info: KeyInfo,
-    chords: list[ChordEvent],
-    pc_dist: np.ndarray,
-    *,
-    prefer_flats: bool,
-) -> KeyInfo:
-    """Break close KS key ties using cadential resolutions (V->I, ii-V-I, and V7/V13 anchors)."""
-    if len(chords) < 3:
-        return key_info
-
+def _cadence_bonus(chords: list[ChordEvent], root: int, mode: str) -> float:
+    """Functional evidence that (root, mode) is the tonic: V(7)->I, ii-V-I, iii-ii-I, tonic chords."""
     from music_vibe.theory.music_utils import TONIC_TO_PC
 
     dom_or_maj = {"maj", "dom7", "dom13", "dom7#11", "dom7alt", "maj_add9"}
@@ -126,52 +117,64 @@ def _refine_key_with_cadences(
     maj_tonic = {"maj", "maj7", "maj9", "maj_add9"}
     min_tonic = {"min", "min7", "min9"}
 
-    candidates: list[tuple[float, int, str]] = []
     chord_pcs = [TONIC_TO_PC.get(c.root, -1) for c in chords]
+    bonus = 0.0
+    for idx, c in enumerate(chords):
+        # Dominant 7th/13th chord on scale degree 5 strongly anchors the tonic key
+        if (chord_pcs[idx] - root) % 12 == 7 and c.quality in strict_dom:
+            bonus += 0.08 if mode == "major" else 0.04
+        if chord_pcs[idx] != root:
+            continue
+        is_tonic_qual = (c.quality in maj_tonic) if mode == "major" else (c.quality in min_tonic)
+        if not is_tonic_qual:
+            continue
+        bonus += 0.025
+        # Authentic V -> I requires a MAJOR or DOMINANT V chord (never minor v)
+        if idx > 0 and (chord_pcs[idx - 1] - root) % 12 == 7 and chords[idx - 1].quality in dom_or_maj:
+            bonus += 0.11
+            # Full ii -> V -> I turnaround
+            if idx > 1 and (chord_pcs[idx - 2] - root) % 12 == 2 and chords[idx - 2].quality in min_tonic:
+                bonus += 0.09
+        # Neo-Soul / Pop stepwise descent landing on I (iii -> ii -> I)
+        if idx > 1 and (chord_pcs[idx - 2] - root) % 12 == 4 and (chord_pcs[idx - 1] - root) % 12 == 2:
+            bonus += 0.12
+    return min(bonus, 0.38)
+
+
+def _refine_key_with_cadences(
+    key_info: KeyInfo,
+    chords: list[ChordEvent],
+    pc_dist: np.ndarray,
+    *,
+    prefer_flats: bool,
+    allowed: set[tuple[int, str]] | None = None,
+) -> KeyInfo:
+    """Break close KS key ties using cadential resolutions (V->I, ii-V-I, and V7/V13 anchors).
+
+    ``allowed`` restricts candidates (e.g. to a key and its relative major/minor). The returned
+    confidence is the margin between the best and runner-up candidate scores.
+    """
+    if len(chords) < 3:
+        return key_info
+
+    candidates: list[tuple[float, int, str]] = []
     for root in range(12):
         for mode, prof in (("major", KS_MAJOR), ("minor", KS_MINOR)):
+            if allowed is not None and (root, mode) not in allowed:
+                continue
             corr = float(np.corrcoef(pc_dist, np.roll(prof, root))[0, 1])
             if np.isnan(corr):
                 continue
-            cadence_bonus = 0.0
-            for idx, c in enumerate(chords):
-                # Dominant 7th/13th chord on scale degree 5 strongly anchors the tonic key
-                if (chord_pcs[idx] - root) % 12 == 7 and c.quality in strict_dom:
-                    cadence_bonus += 0.08 if mode == "major" else 0.04
-
-                if chord_pcs[idx] != root:
-                    continue
-                is_tonic_qual = (c.quality in maj_tonic) if mode == "major" else (c.quality in min_tonic)
-                if not is_tonic_qual:
-                    continue
-
-                cadence_bonus += 0.025
-                # Authentic V -> I requires a MAJOR or DOMINANT V chord (never minor v)
-                if (
-                    idx > 0
-                    and (chord_pcs[idx - 1] - root) % 12 == 7
-                    and chords[idx - 1].quality in dom_or_maj
-                ):
-                    cadence_bonus += 0.11
-                    # Full ii -> V -> I turnaround
-                    if (
-                        idx > 1
-                        and (chord_pcs[idx - 2] - root) % 12 == 2
-                        and chords[idx - 2].quality in min_tonic
-                    ):
-                        cadence_bonus += 0.09
-                # Neo-Soul / Pop stepwise descent landing on I (iii -> ii -> I)
-                if idx > 1 and (chord_pcs[idx - 2] - root) % 12 == 4 and (chord_pcs[idx - 1] - root) % 12 == 2:
-                    cadence_bonus += 0.12
-
-            candidates.append((corr + min(cadence_bonus, 0.38), root, mode))
+            candidates.append((corr + _cadence_bonus(chords, root, mode), root, mode))
 
     if not candidates:
         return key_info
     candidates.sort(key=lambda item: item[0], reverse=True)
-    _, best_pc, best_mode = candidates[0]
+    best_score, best_pc, best_mode = candidates[0]
+    runner_up = candidates[1][0] if len(candidates) > 1 else best_score - 0.3
+    confidence = round(float(np.clip((best_score - runner_up) / 0.15, 0.0, 1.0)), 3)
     use_flats = prefer_flats or best_pc in {1, 3, 5, 8, 10}
-    return KeyInfo(tonic=_spell_pc(best_pc, use_flats), mode=best_mode)
+    return KeyInfo(tonic=_spell_pc(best_pc, use_flats), mode=best_mode, confidence=confidence)
 
 
 def _score_candidate(
@@ -187,42 +190,128 @@ def _score_candidate(
     # Color-tone presence check prevents extended chords from matching plain triads and vice versa
     max_val = float(np.max(bar_chroma)) + 1e-8
     rel_chroma = bar_chroma / max_val
+    # Judge colour tones against the chord's own 3rd/5th level, not the chroma maximum: in
+    # bass-heavy mixes the root dominates and absolute thresholds hide every 7th.
+    core = [float(rel_chroma[(root_pc + iv) % 12]) for iv in spec.intervals if iv in {3, 4, 7}]
+    core_level = float(np.mean(core)) if core else 1.0
+    color_thresh = float(np.clip(0.5 * core_level, 0.08, 0.22))
     color_bonus = 0.0
     for interval in spec.required_color:
         tone_e = float(rel_chroma[(root_pc + interval) % 12])
-        if tone_e >= 0.22:
+        if tone_e >= color_thresh:
             color_bonus += 0.065
         else:
             color_bonus -= 0.14
 
     # Penalize unmodeled strong non-chord tones so rich chords beat plain triads when 7th/9th/#11 are actually played
     chord_pcs = {(root_pc + iv) % 12 for iv in spec.intervals}
-    outside_energy = sum(float(rel_chroma[p]) for p in range(12) if p not in chord_pcs and rel_chroma[p] > 0.30)
-    outside_penalty = 0.045 * outside_energy
+    outside_thresh = float(np.clip(0.6 * core_level, 0.10, 0.30))
+    outside_energy = sum(
+        float(rel_chroma[p]) for p in range(12) if p not in chord_pcs and rel_chroma[p] > outside_thresh
+    )
+    outside_penalty = 0.045 * outside_energy / max(core_level, 0.3)
 
     # Strong bass root confirmation disambiguates extended chords (e.g., Cm7 vs Eb, Abmaj9 vs Cm7)
     bass_max = float(np.max(bass_chroma)) + 1e-8
     bass_rel = bass_chroma / bass_max
     bass_bonus = 0.26 * float(bass_rel[root_pc]) if bass_max > 1e-4 else 0.0
+    if bass_max > 1e-4:
+        # Partial credit when the bass is the chord's 3rd or 5th (inversions such as A/C#),
+        # so the upper-structure template, not just the bass note, decides the root.
+        inv_pcs = [(root_pc + iv) % 12 for iv in spec.intervals if iv in {3, 4, 7}]
+        inv_bass = max((float(bass_rel[p]) for p in inv_pcs), default=0.0)
+        bass_bonus = max(bass_bonus, 0.20 * inv_bass)
 
     return sim + color_bonus + bass_bonus - outside_penalty
+
+
+# Viterbi chord-change penalties by metrical position of the NEW chord's first beat.
+# Changes are free on downbeats, cheap on the mid-bar strong beat, and expensive elsewhere,
+# so we capture two-chords-per-bar harmonic rhythm without flickering on melody notes.
+CHANGE_PENALTY_DOWNBEAT = 0.0
+CHANGE_PENALTY_STRONG = 0.10
+CHANGE_PENALTY_WEAK = 0.28
+
+
+@dataclass
+class _BeatSlot:
+    measure: int
+    beat_in_measure: int
+    start_sec: float
+    end_sec: float
+
+
+def _beat_slots(timeline: Timeline | list[MeasureInfo]) -> tuple[list[_BeatSlot], int]:
+    """Beat spans from a Timeline (or 4 equal beats per measure for a bare measure list)."""
+    if isinstance(timeline, Timeline) and timeline.beats:
+        beats = timeline.beats
+        measures = {m.number: m for m in timeline.measures}
+        slots: list[_BeatSlot] = []
+        for i, b in enumerate(beats):
+            if i + 1 < len(beats):
+                end = beats[i + 1].time_sec
+            else:
+                m = measures.get(b.measure)
+                end = m.end_sec if m else b.time_sec + 0.5
+            slots.append(_BeatSlot(b.measure, b.beat_in_measure, b.time_sec, max(end, b.time_sec + 1e-3)))
+        return slots, timeline.beats_per_bar
+    measures = timeline.measures if isinstance(timeline, Timeline) else timeline
+    slots = []
+    for m in measures:
+        step = (m.end_sec - m.start_sec) / 4.0
+        for k in range(4):
+            s = m.start_sec + k * step
+            slots.append(_BeatSlot(m.number, k + 1, s, s + step))
+    return slots, 4
+
+
+def _change_penalty(beat_in_measure: int, beats_per_bar: int) -> float:
+    if beat_in_measure == 1:
+        return CHANGE_PENALTY_DOWNBEAT
+    if beats_per_bar % 2 == 0 and beat_in_measure == beats_per_bar // 2 + 1:
+        return CHANGE_PENALTY_STRONG
+    return CHANGE_PENALTY_WEAK
+
+
+def _inversion_for_bass(bass_pc: int | None, root_pc: int, intervals: tuple[int, ...]) -> int | None:
+    """0 = root position, 1/2/3 = 3rd/5th/7th in the bass, None = non-chord-tone bass (pedal/slash)."""
+    if bass_pc is None or bass_pc == root_pc:
+        return 0
+    iv = (bass_pc - root_pc) % 12
+    if iv not in intervals:
+        return None
+    if iv in {3, 4}:
+        return 1
+    if iv in {6, 7, 8}:
+        return 2
+    if iv in {9, 10, 11}:
+        return 3
+    return None
 
 
 def recognize_chords_and_key(
     prepared: PreparedAudio,
     stems: StemBundle,
-    measures: list[MeasureInfo],
+    timeline: Timeline | list[MeasureInfo],
     profile: GenreProfile,
-) -> tuple[KeyInfo, list[ChordEvent]]:
-    """Recognize beat/bar-aligned Pop or Jazz chords + global key using CQT chroma + Viterbi smoothing."""
+) -> tuple[KeyInfo, list[ChordEvent], list[KeyRegion]]:
+    """Recognize beat-level chords, inversions, global key, and local key regions.
+
+    Chords are decoded per beat (CQT chroma + bass chroma templates) with a metrically-aware
+    Viterbi, then merged into chord-change events. Events are split at barlines so every bar
+    carries a symbol; the re-stated part of a held chord is flagged ``is_continuation``.
+    """
+    from music_vibe.mir.key_regions import estimate_key_regions
+
     sr = prepared.sample_rate
     y_harm, _ = librosa.load(str(stems.harmony_path), sr=sr, mono=True)
     y_bass, _ = librosa.load(str(stems.bass_path), sr=sr, mono=True)
+    measures = timeline.measures if isinstance(timeline, Timeline) else timeline
 
     hop = 512
     if y_harm.size < 2048 or float(np.max(np.abs(y_harm))) < 1e-5:
-        key_info = KeyInfo(tonic="Bb" if profile.id == "jazz" else "C", mode="major")
-        return key_info, []
+        key_info = KeyInfo(tonic="Bb" if profile.id == "jazz" else "C", mode="major", confidence=0.0)
+        return key_info, [], []
 
     chroma_harm = librosa.feature.chroma_cqt(y=y_harm, sr=sr, hop_length=hop, bins_per_octave=36)
     chroma_bass = librosa.feature.chroma_cqt(
@@ -247,87 +336,167 @@ def recognize_chords_and_key(
     ]
     n_states = len(candidates)
 
-    if not measures:
-        return key_info, []
+    slots, beats_per_bar = _beat_slots(timeline)
+    if not measures or not slots:
+        return key_info, [], []
 
-    # Build emission score matrix (n_measures x n_states)
-    n_bars = len(measures)
-    scores = np.zeros((n_bars, n_states), dtype=np.float64)
-    bar_bass_peaks: list[int | None] = []
+    n_frames = chroma_harm.shape[1]
 
-    for b_idx, m in enumerate(measures):
-        f0 = int(librosa.time_to_frames(m.start_sec, sr=sr, hop_length=hop))
-        f1 = max(f0 + 1, int(librosa.time_to_frames(m.end_sec, sr=sr, hop_length=hop)))
-        f0 = min(f0, chroma_harm.shape[1] - 1)
-        f1 = min(f1, chroma_harm.shape[1])
+    def span_mean(chroma: np.ndarray, t0: float, t1: float) -> np.ndarray:
+        f0 = int(librosa.time_to_frames(t0, sr=sr, hop_length=hop))
+        f1 = max(f0 + 1, int(librosa.time_to_frames(t1, sr=sr, hop_length=hop)))
+        f0 = min(f0, chroma.shape[1] - 1)
+        f1 = min(f1, chroma.shape[1])
+        return np.mean(chroma[:, f0:f1], axis=1) if f1 > f0 else np.zeros(12)
 
-        b_harm = np.mean(chroma_harm[:, f0:f1], axis=1)
-        b_bass = np.mean(chroma_bass[:, f0:f1], axis=1) if f0 < chroma_bass.shape[1] else np.zeros(12)
-        bar_bass_peaks.append(int(np.argmax(b_bass)) if float(np.max(b_bass)) > 0.2 else None)
-
+    # Emission score matrix (n_beats x n_states)
+    n_beats = len(slots)
+    scores = np.zeros((n_beats, n_states), dtype=np.float64)
+    beat_harm = np.zeros((n_beats, 12))
+    beat_bass = np.zeros((n_beats, 12))
+    for b_idx, slot in enumerate(slots):
+        if int(librosa.time_to_frames(slot.start_sec, sr=sr, hop_length=hop)) >= n_frames:
+            beat_harm[b_idx] = beat_harm[b_idx - 1] if b_idx else 0.0
+            beat_bass[b_idx] = beat_bass[b_idx - 1] if b_idx else 0.0
+        else:
+            beat_harm[b_idx] = span_mean(chroma_harm, slot.start_sec, slot.end_sec)
+            beat_bass[b_idx] = span_mean(chroma_bass, slot.start_sec, slot.end_sec)
         for s_idx, (root_pc, spec, tmpl) in enumerate(candidates):
-            scores[b_idx, s_idx] = _score_candidate(b_harm, b_bass, root_pc, spec, tmpl)
+            scores[b_idx, s_idx] = _score_candidate(beat_harm[b_idx], beat_bass[b_idx], root_pc, spec, tmpl)
 
-    # Lightweight Viterbi smoothing across measures (small stay bonus prevents single-frame flicker)
-    stay_bonus = 0.025
+    # Metrically-aware Viterbi: staying is free, changing costs a position-dependent penalty
     dp = np.zeros_like(scores)
-    backptr = np.zeros((n_bars, n_states), dtype=np.int32)
+    backptr = np.zeros((n_beats, n_states), dtype=np.int32)
     dp[0] = scores[0]
-    for t in range(1, n_bars):
+    for t in range(1, n_beats):
+        pen = _change_penalty(slots[t].beat_in_measure, beats_per_bar)
         prev_best = int(np.argmax(dp[t - 1]))
-        prev_max = float(dp[t - 1, prev_best])
-        for s in range(n_states):
-            stay_val = float(dp[t - 1, s]) + stay_bonus
-            if stay_val >= prev_max:
-                dp[t, s] = stay_val + scores[t, s]
-                backptr[t, s] = s
-            else:
-                dp[t, s] = prev_max + scores[t, s]
-                backptr[t, s] = prev_best
+        switch_val = float(dp[t - 1, prev_best]) - pen
+        stay = dp[t - 1]
+        use_stay = stay >= switch_val
+        dp[t] = np.where(use_stay, stay, switch_val) + scores[t]
+        backptr[t] = np.where(use_stay, np.arange(n_states), prev_best)
 
-    best_path = [0] * n_bars
-    best_path[-1] = int(np.argmax(dp[-1]))
-    for t in range(n_bars - 2, -1, -1):
-        best_path[t] = int(backptr[t + 1, best_path[t + 1]])
+    path = [0] * n_beats
+    path[-1] = int(np.argmax(dp[-1]))
+    for t in range(n_beats - 2, -1, -1):
+        path[t] = int(backptr[t + 1, path[t + 1]])
+
+    # Merge beats into runs of the same chord
+    runs: list[tuple[int, int, int]] = []  # (state, first beat, last beat)
+    start = 0
+    for t in range(1, n_beats + 1):
+        if t == n_beats or path[t] != path[start]:
+            runs.append((path[start], start, t - 1))
+            start = t
 
     chords: list[ChordEvent] = []
-    for b_idx, m in enumerate(measures):
-        root_pc, spec, _ = candidates[best_path[b_idx]]
+    for state, b0, b1 in runs:
+        root_pc, spec, _ = candidates[state]
         root_name = _spell_pc(root_pc, use_flats)
-        bass_pc = bar_bass_peaks[b_idx]
         chord_pcs_int = [(root_pc + iv) % 12 for iv in spec.intervals]
         pitch_classes = [_spell_pc(p, use_flats) for p in chord_pcs_int]
 
-        # Only annotate slash bass when bass is a clear non-root chord tone (inversion)
-        bass_name = root_name
+        # Confidence: mean per-beat margin of the chosen chord over the best alternative chord
+        margins = []
+        for t in range(b0, b1 + 1):
+            row = scores[t]
+            alt = float(np.max(np.delete(row, state)))
+            margins.append(float(row[state]) - alt)
+        margin = float(np.mean(margins))
+        confidence = round(float(np.clip(1.0 - np.exp(-max(margin, 0.0) / 0.08), 0.0, 1.0)), 3)
+
+        # Bass note over the whole run (only trust a clearly dominant bass pitch class)
+        bass_vec = np.mean(beat_bass[b0 : b1 + 1], axis=0)
+        bass_pc: int | None = None
+        if float(np.max(bass_vec)) > 0.2:
+            order = np.argsort(bass_vec)[::-1]
+            top, second = float(bass_vec[order[0]]), float(bass_vec[order[1]])
+            if top >= 1.15 * second or int(order[0]) == root_pc:
+                bass_pc = int(order[0])
+        # Only treat as slash/inversion when the root is weak in the bass
+        if bass_pc is not None and bass_pc != root_pc:
+            bass_max = float(np.max(bass_vec)) + 1e-8
+            if float(bass_vec[root_pc]) / bass_max > 0.75:
+                bass_pc = root_pc
+        inversion = _inversion_for_bass(bass_pc, root_pc, spec.intervals)
+        if inversion is None:
+            inversion, bass_pc = 0, root_pc  # non-chord-tone bass not yet modelled -> root position
+        bass_name = _spell_pc(bass_pc if bass_pc is not None else root_pc, use_flats)
         symbol = f"{root_name}{spec.suffix}"
-        if bass_pc is not None and bass_pc != root_pc and bass_pc in chord_pcs_int[:3]:
-            bass_name = _spell_pc(bass_pc, use_flats)
+        if inversion:
             symbol = f"{symbol}/{bass_name}"
 
-        chords.append(
-            ChordEvent(
-                id=f"ch_{m.number:02d}",
-                measure=m.number,
-                beat=1.0,
-                start_sec=m.start_sec,
-                end_sec=m.end_sec,
-                symbol=symbol,
-                root=root_name,
-                quality=spec.quality,
-                bass=bass_name,
-                pitch_classes=pitch_classes,
-                key_context=key_info.label,
+        # Split the run at barlines; parts after the first are bar-line continuations
+        pieces: list[tuple[int, int]] = []
+        piece_start = b0
+        for t in range(b0 + 1, b1 + 1):
+            if slots[t].measure != slots[t - 1].measure:
+                pieces.append((piece_start, t - 1))
+                piece_start = t
+        pieces.append((piece_start, b1))
+
+        for p_idx, (p0, p1) in enumerate(pieces):
+            first, last = slots[p0], slots[p1]
+            beat_pos = float(first.beat_in_measure)
+            cid = f"ch_{first.measure:02d}" if beat_pos == 1.0 else f"ch_{first.measure:02d}_b{int(beat_pos)}"
+            chords.append(
+                ChordEvent(
+                    id=cid,
+                    measure=first.measure,
+                    beat=beat_pos,
+                    start_sec=round(first.start_sec, 3),
+                    end_sec=round(last.end_sec, 3),
+                    symbol=symbol,
+                    root=root_name,
+                    quality=spec.quality,
+                    bass=bass_name,
+                    pitch_classes=pitch_classes,
+                    key_context=key_info.label,
+                    duration_beats=float(p1 - p0 + 1),
+                    inversion=inversion,
+                    is_continuation=p_idx > 0,
+                    confidence=confidence,
+                )
             )
-        )
+
+    # Make sure the measure end time is used for the final event of each bar
+    measure_end = {m.number: m.end_sec for m in measures}
+    for i, ch in enumerate(chords):
+        nxt = chords[i + 1] if i + 1 < len(chords) else None
+        if nxt is None or nxt.measure != ch.measure:
+            ch.end_sec = round(measure_end.get(ch.measure, ch.end_sec), 3)
 
     harm_dist = np.mean(chroma_harm, axis=1)
     harm_dist = harm_dist / max(float(np.linalg.norm(harm_dist)), 1e-8)
     bass_dist = np.mean(chroma_bass, axis=1) if chroma_bass.size > 0 else np.zeros(12)
     bass_norm = float(np.linalg.norm(bass_dist))
     pc_dist = (0.68 * harm_dist + 0.32 * (bass_dist / bass_norm)) if bass_norm > 1e-8 else harm_dist
-    key_info = _refine_key_with_cadences(key_info, chords, pc_dist, prefer_flats=prefer_flats)
-    for ch in chords:
-        ch.key_context = key_info.label
+    changes = [c for c in chords if not c.is_continuation]
+    key_info = _refine_key_with_cadences(key_info, changes, pc_dist, prefer_flats=prefer_flats)
+    if key_info.confidence is None:
+        key_info = key_info.model_copy(update={"confidence": 0.5})
 
-    return key_info, chords
+    key_regions = estimate_key_regions(
+        measures,
+        chroma_harm,
+        chroma_bass,
+        sr=sr,
+        hop_length=hop,
+        global_key=key_info,
+        chords=changes,
+        prefer_flats=prefer_flats,
+    )
+    region_labels = {r.label for r in key_regions}
+    if len(key_regions) > 1 and key_info.label not in region_labels:
+        # Whole-song chroma of a modulating piece can point to a key no section is in
+        # (C major + D major -> G major); use the longest local key instead (ties: earliest).
+        longest = max(key_regions, key=lambda r: (r.end_sec - r.start_sec, -r.start_sec))
+        key_info = KeyInfo(tonic=longest.tonic, mode=longest.mode, confidence=longest.confidence)
+    for ch in chords:
+        region = next(
+            (r for r in key_regions if r.start_measure <= ch.measure <= r.end_measure), None
+        )
+        ch.key_context = region.label if region else key_info.label
+
+    return key_info, chords, key_regions

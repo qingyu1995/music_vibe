@@ -250,8 +250,13 @@ def synthesize_qa_comparison_audio(
         0,
     )
     next_chord_sym: str | None = None
-    if chord_idx + 1 < len(ir.harmony):
-        next_chord_sym = ir.harmony[chord_idx + 1].symbol
+    if ir.harmony:
+        # Skip barline continuations / repeated symbols so bar 2 is a real change.
+        anchor_symbol = ir.harmony[chord_idx].symbol
+        next_chord_sym = next(
+            (c.symbol for c in ir.harmony[chord_idx + 1 :] if c.symbol != anchor_symbol),
+            None,
+        )
 
     anchor_chord = ir.harmony[chord_idx] if ir.harmony else None
     anchor_start = anchor_chord.start_sec if anchor_chord else qa.trigger_sec

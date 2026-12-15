@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from html import escape
 
+from music_vibe.notation.bars import (
+    bar_first_beat,
+    bar_length_beats,
+    bar_numbers,
+    chord_label,
+    chords_by_bar,
+    roman_label,
+)
 from music_vibe.notation.models import MeasureBox, NoteBox, ScoreGeometry, SheetMusicResult
 from music_vibe.theory.ir import MusicalIR, NoteEvent
 from music_vibe.theory.music_utils import midi_to_jianpu
@@ -100,7 +108,7 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
     header_h = 92.0
     system_h = 128.0
 
-    chord_by_bar = {c.measure: c for c in ir.harmony}
+    chord_map = chords_by_bar(ir)
     section_starts = {s.start_measure: s.label for s in ir.sections}
     measure_by_num = {m.number: m for m in ir.timeline.measures}
 
@@ -109,12 +117,8 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
     for n in lead_notes:
         notes_by_bar.setdefault(n.measure, []).append(n)
 
-    num_bars = max(
-        len(ir.timeline.measures),
-        max((c.measure for c in ir.harmony), default=0),
-        max((n.measure for n in lead_notes), default=0),
-        1,
-    )
+    bar_list = bar_numbers(ir, extra_max=max((n.measure for n in lead_notes), default=0))
+    num_bars = len(bar_list)
     num_systems = (num_bars + bars_per_system - 1) // bars_per_system
     total_h = header_h + num_systems * system_h + 32.0
     usable_w = width - 2 * margin_x
@@ -144,9 +148,8 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
     note_boxes: list[NoteBox] = []
 
     for sys_idx in range(num_systems):
-        start_bar = sys_idx * bars_per_system + 1
-        end_bar = min(num_bars, start_bar + bars_per_system - 1)
-        bars_in_row = end_bar - start_bar + 1
+        row_bars = bar_list[sys_idx * bars_per_system : (sys_idx + 1) * bars_per_system]
+        bars_in_row = len(row_bars)
         bar_w = usable_w / float(bars_per_system)
         sys_top = header_h + sys_idx * system_h
         y_digit = sys_top + 74.0
@@ -158,13 +161,16 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
         )
 
         for local_i in range(bars_in_row):
-            bar_num = start_bar + local_i
+            bar_num = row_bars[local_i]
             x0 = margin_x + local_i * bar_w
             x1 = x0 + bar_w
             m_info = measure_by_num.get(bar_num)
             start_sec = m_info.start_sec if m_info else (bar_num - 1) * 2.0
             end_sec = m_info.end_sec if m_info else start_sec + 2.0
-            chord = chord_by_bar.get(bar_num)
+            bar_chords = chord_map.get(bar_num, [])
+            chord = bar_chords[0] if bar_chords else None
+            bar_len = float(bar_length_beats(ir, bar_num))
+            first_beat = bar_first_beat(ir, bar_num)
 
             svg_parts.append(
                 f'<g class="mv-measure" data-measure-id="m_{bar_num}" data-measure-num="{bar_num}" '
@@ -196,7 +202,7 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
             if chord:
                 svg_parts.append(
                     f'<text x="{x0 + 28:.1f}" y="{sys_top + 39:.1f}" font-size="13" font-weight="700" '
-                    f'font-family="JetBrains Mono, monospace" fill="#b64823">{escape(chord.symbol)}</text>'
+                    f'font-family="JetBrains Mono, monospace" fill="#b64823">{escape(chord_label(bar_chords))}</text>'
                 )
 
             # Notes inside measure
@@ -221,7 +227,7 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
                 span_w = max(bar_w - pad_l - pad_r, 40.0)
                 last_x = x0 + pad_l - 22.0
                 for note in bar_notes:
-                    frac = max(0.0, min(0.88, (note.beat - 1.0) / 4.0))
+                    frac = max(0.0, min(0.88, (note.beat - first_beat) / bar_len))
                     nx = max(x0 + pad_l + frac * span_w, last_x + 22.0)
                     nx = min(nx, x1 - pad_r)
                     frag, nbox = _render_jianpu_note_group(note, nx, y_digit, ir)
@@ -233,11 +239,11 @@ def render_jianpu_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMusicR
             if chord and chord.roman_numeral:
                 svg_parts.append(
                     f'<text x="{x0 + 28:.1f}" y="{sys_top + 112:.1f}" font-size="11" '
-                    f'font-family="JetBrains Mono, monospace" fill="#615a52">{escape(chord.roman_numeral)}</text>'
+                    f'font-family="JetBrains Mono, monospace" fill="#615a52">{escape(roman_label(bar_chords))}</text>'
                 )
 
             # Closing barline (double barline on final measure)
-            if bar_num == num_bars:
+            if bar_num == bar_list[-1]:
                 svg_parts.append(
                     f'<line x1="{x1 - 5:.1f}" y1="{y_digit - 26:.1f}" x2="{x1 - 5:.1f}" y2="{y_digit + 18:.1f}" '
                     f'stroke="#1b1917" stroke-width="1.4" />'

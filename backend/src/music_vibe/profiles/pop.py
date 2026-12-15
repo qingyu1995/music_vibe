@@ -24,6 +24,7 @@ MODERN_POP_PROFILE = GenreProfile(
     ),
     analyzer_passes=(
         "key_mode",
+        "key_center_modulation",
         "functional_harmony",
         "modal_interchange",
         "progression_pattern",

@@ -24,8 +24,8 @@ class LocalPythonMIRRunner:
     Executes:
       1. Audio decode & peak normalization (ffmpeg / librosa)
       2. Sequential stem separation (Demucs subprocess or lightweight CPU HPSS) + VAD vocal check
-      3. Beat, tempo, swing ratio, and measure grid extraction
-      4. Genre-adaptive Pop & Jazz chord recognition + Krumhansl-Schmuckler key estimation
+      3. Beat, tempo, swing ratio, meter (3/4 vs 4/4), downbeat/pickup and measure grid
+      4. Beat-level chord recognition (inversions, confidences) + global key + local key regions
       5. Structural form segmentation (Intro/Verse/Chorus/Bridge or Jazz Head/Solo)
       6. Multi-instrument / lead transcription (MuScriptor or lightweight CPU F0 + MusicXML/TAB)
       7. Conditional Tier 1 vocal acoustics (pitch accuracy, FFT vibrato, range, dynamics)
@@ -67,10 +67,11 @@ class LocalPythonMIRRunner:
         emit("beats_and_tempo", 0.44, "Tracking beats, tempo, swing ratio, and measure grid")
         bpm, feel, timeline = extract_rhythm_and_timeline(prepared, stems.drums_path, profile)
 
-        emit("chords_and_key", 0.62, f"Recognizing {profile.chord_vocabulary} chords and global key")
-        key_info, harmony = recognize_chords_and_key(prepared, stems, timeline.measures, profile)
+        emit("chords_and_key", 0.62, f"Recognizing beat-level {profile.chord_vocabulary} chords and key regions")
+        key_info, harmony, key_regions = recognize_chords_and_key(prepared, stems, timeline, profile)
         for m in timeline.measures:
-            m.key = key_info.label
+            region = next((r for r in key_regions if r.start_measure <= m.number <= r.end_measure), None)
+            m.key = region.label if region else key_info.label
 
         emit("form_segmentation", 0.72, "Segmenting musical form and visual focus sections")
         sections = segment_form(prepared, timeline.measures, profile, has_vocals=stems.has_vocals)
@@ -147,7 +148,7 @@ class LocalPythonMIRRunner:
                 has_vocals=vocal_analysis.present,
                 has_guitar=stems.has_guitar,
                 bpm_global=bpm,
-                time_signature="4/4",
+                time_signature=f"{timeline.beats_per_bar}/4",
                 feel=feel,
                 global_key=key_info,
             ),
@@ -155,5 +156,6 @@ class LocalPythonMIRRunner:
             sections=sections,
             tracks=transcription.tracks,
             harmony=harmony,
+            key_regions=key_regions,
             vocal_analysis=vocal_analysis,
         )

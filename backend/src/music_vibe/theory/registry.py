@@ -144,6 +144,7 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
     from music_vibe.theory.analyzers import (
         FunctionalHarmonyPass,
         JazzHarmonyPass,
+        KeyCenterModulationPass,
         KeyModePass,
         MelodicContourPass,
         ModalInterchangePass,
@@ -153,6 +154,7 @@ def create_default_analyzer_registry() -> AnalyzerRegistry:
 
     registry = AnalyzerRegistry()
     registry.register(KeyModePass())
+    registry.register(KeyCenterModulationPass())
     registry.register(FunctionalHarmonyPass())
     registry.register(ModalInterchangePass())
     registry.register(JazzHarmonyPass())

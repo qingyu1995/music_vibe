@@ -2,6 +2,8 @@
 
 from music_vibe.bench.runner import (
     DEFAULT_BENCHMARK_SCENARIOS,
+    GENRE_BENCHMARK_SCENARIOS,
+    TIMELINE_HARMONY_SCENARIOS,
     AccuracyMetrics,
     BenchmarkScenario,
     LaptopBenchmarkReport,
@@ -14,6 +16,8 @@ from music_vibe.bench.runner import (
 
 __all__ = [
     "DEFAULT_BENCHMARK_SCENARIOS",
+    "GENRE_BENCHMARK_SCENARIOS",
+    "TIMELINE_HARMONY_SCENARIOS",
     "AccuracyMetrics",
     "BenchmarkScenario",
     "LaptopBenchmarkReport",

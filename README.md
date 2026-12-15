@@ -77,6 +77,7 @@ uv run music-vibe start --backend-only                  # Start only the FastAPI
 uv run music-vibe profiles                              # List registered genre profiles (Pop, Jazz, R&B/Neo-Soul)
 uv run music-vibe mcp                                   # Run the local stdio MCP server
 uv run music-vibe benchmark --markdown-out ../docs/BENCHMARKS.md  # Profile laptop RAM, speed & accuracy
+uv run music-vibe evaluate --audio song.wav --chords song.lab --beats song.beats --key "Eb major"  # Score a real annotated recording (mir_eval; needs the eval extra)
 ```
 
 ### 3. Optional Cloud AI & MIR Backend Environment Variables
