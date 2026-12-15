@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   Download,
   FileAudio,
+  FileMusic,
   Film,
   FolderOpen,
   Globe,
+  Layers,
   Mic,
   Music2,
   Pause,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Upload,
   Volume2,
+  X,
 } from "lucide-react";
 
 import EssayReader from "@/components/EssayReader";
@@ -49,6 +52,18 @@ import type {
 type StudioTab = "sheet" | "essay" | "video";
 
 const PIPELINE_STAGE_IDS = ["mir", "theory", "essay", "storyboard"] as const;
+const SYMBOLIC_EXT_RE = /\.(musicxml|xml|mxl|mid|midi)$/i;
+
+function isSymbolicFilename(name: string): boolean {
+  return SYMBOLIC_EXT_RE.test(name);
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function formatClock(sec: number): string {
   const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
@@ -92,8 +107,15 @@ export default function StudioApp() {
   const [genreInput, setGenreInput] = useState("modern_pop");
   const [aiModeInput, setAiModeInput] = useState("antigravity");
   const [outputLangOverride, setOutputLangOverride] = useState<Language | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedAudioFile, setSelectedAudioFile] = useState<File | null>(null);
+  const [selectedScoreFile, setSelectedScoreFile] = useState<File | null>(null);
+  const [selectedBundleFile, setSelectedBundleFile] = useState<File | null>(null);
+  const [dragTarget, setDragTarget] = useState<"audio" | "score" | "bundle" | null>(null);
+  const [projectWatchNonce, setProjectWatchNonce] = useState(0);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const scoreFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bundleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachScoreInputRef = useRef<HTMLInputElement | null>(null);
   const effectiveUploadLang: Language = outputLangOverride ?? lang;
 
   // Overrides form
@@ -287,35 +309,134 @@ export default function StudioApp() {
       if (unsubscribe) unsubscribe();
       if (pollTimer) clearInterval(pollTimer);
     };
-  }, [activeProjectId, loadProjectArtifacts, refreshProjects, t.failedLoadProject]);
+  }, [activeProjectId, projectWatchNonce, loadProjectArtifacts, refreshProjects, t.failedLoadProject]);
+
+  const assignMediaFiles = useCallback((files: FileList | File[]) => {
+    setErrorBanner(null);
+    for (const f of Array.from(files)) {
+      if (isSymbolicFilename(f.name)) {
+        setSelectedScoreFile(f);
+      } else {
+        setSelectedAudioFile(f);
+      }
+    }
+  }, []);
+
+  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    assignMediaFiles(files);
+  };
+
+  const handleScoreFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!isSymbolicFilename(file.name)) {
+      setErrorBanner(t.invalidScoreFile);
+      e.target.value = "";
+      return;
+    }
+    setErrorBanner(null);
+    setSelectedScoreFile(file);
+  };
+
+  const handleClearAudioFile = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedAudioFile(null);
+    if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+  };
+
+  const handleClearScoreFile = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedScoreFile(null);
+    if (scoreFileInputRef.current) scoreFileInputRef.current.value = "";
+  };
+
+  const handleClearBundleFile = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedBundleFile(null);
+    if (bundleFileInputRef.current) bundleFileInputRef.current.value = "";
+  };
+
+  const handleDropZoneDrop = (
+    e: React.DragEvent<HTMLElement>,
+    target: "audio" | "score" | "bundle"
+  ) => {
+    e.preventDefault();
+    setDragTarget(null);
+    const files = e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    if (target === "bundle") {
+      setErrorBanner(null);
+      setSelectedBundleFile(files[0]);
+      return;
+    }
+    assignMediaFiles(files);
+  };
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) {
+    if (uploadMode === "audio" && !selectedAudioFile && !selectedScoreFile) {
       setErrorBanner(t.selectFileFirst);
+      return;
+    }
+    if (uploadMode === "bundle" && !selectedBundleFile) {
+      setErrorBanner(t.selectBundleFirst);
       return;
     }
     setErrorBanner(null);
     setBusyAction("upload");
     try {
+      const primaryForTitle = selectedAudioFile ?? selectedScoreFile;
       const created =
         uploadMode === "audio"
           ? await api.uploadProject({
-              file: selectedFile,
-              title: titleInput || selectedFile.name.replace(/\.[^.]+$/, ""),
+              audioFile: selectedAudioFile,
+              scoreFile: selectedScoreFile,
+              title: titleInput || (primaryForTitle?.name.replace(/\.[^.]+$/, "") ?? ""),
               genreProfile: genreInput,
               aiMode: aiModeInput,
               language: effectiveUploadLang,
             })
-          : await api.importBundle(selectedFile);
+          : await api.importBundle(selectedBundleFile!);
 
       setTitleInput("");
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setSelectedAudioFile(null);
+      setSelectedScoreFile(null);
+      setSelectedBundleFile(null);
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+      if (scoreFileInputRef.current) scoreFileInputRef.current.value = "";
+      if (bundleFileInputRef.current) bundleFileInputRef.current.value = "";
       await refreshProjects();
       setActiveProjectId(created.id);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : t.uploadFailed);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAttachScoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeProjectId) return;
+    if (!isSymbolicFilename(file.name)) {
+      setErrorBanner(t.invalidScoreFile);
+      return;
+    }
+    setBusyAction("attach-score");
+    setErrorBanner(null);
+    try {
+      const updated = await api.attachScore(activeProjectId, file, true);
+      setActiveProject(updated);
+      setLiveMessage("");
+      await refreshProjects();
+      setProjectWatchNonce((n) => n + 1);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : t.failedAttachScore);
     } finally {
       setBusyAction(null);
     }
@@ -489,10 +610,23 @@ export default function StudioApp() {
                             </span>
                           </div>
                         </button>
-                        <div className="mt-2 pt-2 border-t border-[var(--border)] flex justify-end">
+                        <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1 min-w-0">
+                            {p.audio_filename && p.score_filename ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--sage-soft)] text-[var(--sage)]">
+                                <Layers className="w-2.5 h-2.5" />
+                                {t.sourceHybridBadge}
+                              </span>
+                            ) : p.score_filename ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--surface-warm)] text-[var(--ink-muted)] border border-[var(--border)]">
+                                <FileMusic className="w-2.5 h-2.5" />
+                                {t.sourceScoreLabel}
+                              </span>
+                            ) : null}
+                          </div>
                           <a
                             href={api.bundleUrl(p.id, true)}
-                            className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--accent)] flex items-center gap-1"
+                            className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--accent)] flex items-center gap-1 shrink-0"
                             title={t.exportBundleTitle}
                           >
                             <Download className="w-3 h-3" />
@@ -559,43 +693,302 @@ export default function StudioApp() {
               </div>
 
               <form onSubmit={handleUploadSubmit} className="mt-6 space-y-5">
-                <div className="studio-surface p-5 border-dashed border-2 border-[var(--border-strong)]">
-                  <label
-                    htmlFor="input-project-file"
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Upload className="w-5 h-5 text-[var(--accent)]" />
-                      <div>
-                        <div className="text-sm font-semibold">
-                          {selectedFile
-                            ? selectedFile.name
-                            : uploadMode === "audio"
-                              ? t.chooseAudioFile
-                              : t.chooseBundleFile}
+                {uploadMode === "audio" ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Slot 1: Audio Track */}
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget("audio");
+                        }}
+                        onDragLeave={() => setDragTarget((cur) => (cur === "audio" ? null : cur))}
+                        onDrop={(e) => handleDropZoneDrop(e, "audio")}
+                        className={`rounded-xl p-4 border-2 border-dashed transition-colors flex flex-col justify-between gap-3 ${
+                          dragTarget === "audio"
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                            : selectedAudioFile
+                              ? "border-[var(--sage)] bg-[var(--sage-soft)]/50"
+                              : "border-[var(--border-strong)] bg-[var(--surface-warm)]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                selectedAudioFile
+                                  ? "bg-[var(--sage)] text-white"
+                                  : "bg-[var(--surface)] border border-[var(--border)] text-[var(--accent)]"
+                              }`}
+                            >
+                              <FileAudio className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[var(--ink)]">
+                                {t.audioSlotTitle}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)]">
+                                .wav, .mp3, .flac, .m4a
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ${
+                              selectedAudioFile
+                                ? "bg-[var(--sage-soft)] text-[var(--sage)] border border-[#c6e3d4]"
+                                : "bg-[var(--surface)] text-[var(--ink-muted)] border border-[var(--border)]"
+                            }`}
+                          >
+                            {selectedAudioFile ? t.selectedBadge : t.optionalWithScore}
+                          </span>
                         </div>
-                        <div className="text-xs text-[var(--ink-muted)]">
-                          {uploadMode === "audio" ? t.uploadAudioHint : t.importBundleHint}
+
+                        {selectedAudioFile ? (
+                          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div
+                                className="text-xs font-mono font-semibold text-[var(--ink)] truncate"
+                                title={selectedAudioFile.name}
+                              >
+                                {selectedAudioFile.name}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)]">
+                                {formatFileSize(selectedAudioFile.size)}
+                              </div>
+                            </div>
+                            <button
+                              id="btn-clear-audio-file"
+                              type="button"
+                              onClick={handleClearAudioFile}
+                              className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-warm)] cursor-pointer shrink-0"
+                              aria-label={t.clearFile}
+                              title={t.clearFile}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                            {t.uploadAudioHint}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-end">
+                          <label
+                            htmlFor="input-audio-file"
+                            className="studio-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {selectedAudioFile ? t.replaceFile : t.browseAudio}
+                          </label>
+                          <input
+                            ref={audioFileInputRef}
+                            id="input-audio-file"
+                            type="file"
+                            accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg"
+                            className="sr-only"
+                            onChange={handleAudioFileChange}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Slot 2: MusicXML / MIDI Score */}
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget("score");
+                        }}
+                        onDragLeave={() => setDragTarget((cur) => (cur === "score" ? null : cur))}
+                        onDrop={(e) => handleDropZoneDrop(e, "score")}
+                        className={`rounded-xl p-4 border-2 border-dashed transition-colors flex flex-col justify-between gap-3 ${
+                          dragTarget === "score"
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                            : selectedScoreFile
+                              ? "border-[var(--sage)] bg-[var(--sage-soft)]/50"
+                              : "border-[var(--border-strong)] bg-[var(--surface-warm)]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                selectedScoreFile
+                                  ? "bg-[var(--sage)] text-white"
+                                  : "bg-[var(--surface)] border border-[var(--border)] text-[var(--accent)]"
+                              }`}
+                            >
+                              <FileMusic className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[var(--ink)]">
+                                {t.scoreSlotTitle}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)]">
+                                .musicxml, .xml, .mxl, .mid, .midi
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ${
+                              selectedScoreFile
+                                ? "bg-[var(--sage-soft)] text-[var(--sage)] border border-[#c6e3d4]"
+                                : "bg-[var(--surface)] text-[var(--ink-muted)] border border-[var(--border)]"
+                            }`}
+                          >
+                            {selectedScoreFile ? t.selectedBadge : t.optionalWithAudio}
+                          </span>
+                        </div>
+
+                        {selectedScoreFile ? (
+                          <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] px-3 py-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div
+                                className="text-xs font-mono font-semibold text-[var(--ink)] truncate"
+                                title={selectedScoreFile.name}
+                              >
+                                {selectedScoreFile.name}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)]">
+                                {formatFileSize(selectedScoreFile.size)}
+                              </div>
+                            </div>
+                            <button
+                              id="btn-clear-score-file"
+                              type="button"
+                              onClick={handleClearScoreFile}
+                              className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-warm)] cursor-pointer shrink-0"
+                              aria-label={t.clearFile}
+                              title={t.clearFile}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                            {t.uploadScoreHint}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-end">
+                          <label
+                            htmlFor="input-score-file"
+                            className="studio-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {selectedScoreFile ? t.replaceFile : t.browseScore}
+                          </label>
+                          <input
+                            ref={scoreFileInputRef}
+                            id="input-score-file"
+                            type="file"
+                            accept=".musicxml,.xml,.mxl,.mid,.midi"
+                            className="sr-only"
+                            onChange={handleScoreFileChange}
+                          />
                         </div>
                       </div>
                     </div>
-                    <span className="studio-btn-secondary px-3 py-1.5 text-xs shrink-0 text-center">
-                      {t.browseFile}
-                    </span>
-                    <input
-                      ref={fileInputRef}
-                      id="input-project-file"
-                      type="file"
-                      accept={
-                        uploadMode === "audio"
-                          ? "audio/*,.wav,.mp3,.flac,.m4a,.musicxml,.xml,.mxl,.mid,.midi"
-                          : ".zip,.mvibe.zip"
-                      }
-                      className="sr-only"
-                      onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                    />
-                  </label>
-                </div>
+
+                    {/* Live Input Mode Summary Banner */}
+                    {selectedAudioFile && selectedScoreFile ? (
+                      <div
+                        id="upload-mode-banner"
+                        className="rounded-xl border border-[#c6e3d4] bg-[var(--sage-soft)] px-4 py-3 text-xs text-[var(--sage)] flex items-start gap-2.5"
+                      >
+                        <Layers className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-semibold">{t.hybridModeTitle}: </span>
+                          <span>{t.hybridModeDesc}</span>
+                        </div>
+                      </div>
+                    ) : selectedAudioFile ? (
+                      <div
+                        id="upload-mode-banner"
+                        className="rounded-xl border border-[var(--border)] bg-[var(--surface-warm)] px-4 py-2.5 text-xs text-[var(--ink-muted)] flex items-start gap-2.5"
+                      >
+                        <FileAudio className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" />
+                        <div>
+                          <span className="font-semibold text-[var(--ink)]">
+                            {t.audioOnlyModeTitle}:{" "}
+                          </span>
+                          <span>{t.audioOnlyModeDesc}</span>
+                        </div>
+                      </div>
+                    ) : selectedScoreFile ? (
+                      <div
+                        id="upload-mode-banner"
+                        className="rounded-xl border border-[var(--border)] bg-[var(--surface-warm)] px-4 py-2.5 text-xs text-[var(--ink-muted)] flex items-start gap-2.5"
+                      >
+                        <FileMusic className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" />
+                        <div>
+                          <span className="font-semibold text-[var(--ink)]">
+                            {t.scoreOnlyModeTitle}:{" "}
+                          </span>
+                          <span>{t.scoreOnlyModeDesc}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--ink-muted)]">{t.uploadAnyHint}</p>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragTarget("bundle");
+                    }}
+                    onDragLeave={() => setDragTarget((cur) => (cur === "bundle" ? null : cur))}
+                    onDrop={(e) => handleDropZoneDrop(e, "bundle")}
+                    className={`rounded-xl p-5 border-2 border-dashed transition-colors ${
+                      dragTarget === "bundle"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface-warm)]"
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Upload className="w-5 h-5 text-[var(--accent)] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">
+                            {selectedBundleFile ? selectedBundleFile.name : t.chooseBundleFile}
+                          </div>
+                          <div className="text-xs text-[var(--ink-muted)]">
+                            {selectedBundleFile
+                              ? formatFileSize(selectedBundleFile.size)
+                              : t.importBundleHint}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {selectedBundleFile && (
+                          <button
+                            type="button"
+                            onClick={handleClearBundleFile}
+                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface)] cursor-pointer"
+                            aria-label={t.clearFile}
+                            title={t.clearFile}
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                        <label
+                          htmlFor="input-bundle-file"
+                          className="studio-btn-secondary px-3 py-1.5 text-xs text-center cursor-pointer"
+                        >
+                          {selectedBundleFile ? t.replaceFile : t.browseFile}
+                        </label>
+                        <input
+                          ref={bundleFileInputRef}
+                          id="input-bundle-file"
+                          type="file"
+                          accept=".zip,.mvibe.zip"
+                          className="sr-only"
+                          onChange={(e) => setSelectedBundleFile(e.target.files?.[0] ?? null)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {uploadMode === "audio" && (
                   <>
@@ -685,14 +1078,21 @@ export default function StudioApp() {
                   <button
                     id="btn-submit-project"
                     type="submit"
-                    disabled={!selectedFile || busyAction === "upload"}
+                    disabled={
+                      busyAction === "upload" ||
+                      (uploadMode === "audio"
+                        ? !selectedAudioFile && !selectedScoreFile
+                        : !selectedBundleFile)
+                    }
                     className="studio-btn-primary px-5 py-2.5 text-sm flex items-center gap-2 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" />
                     {busyAction === "upload"
                       ? t.processing
                       : uploadMode === "audio"
-                        ? t.startPipeline
+                        ? selectedAudioFile && selectedScoreFile
+                          ? t.startHybridPipeline
+                          : t.startPipeline
                         : t.importRestore}
                   </button>
                 </div>
@@ -704,8 +1104,16 @@ export default function StudioApp() {
               {/* Project Summary Header & Pipeline Stepper */}
               <div className="studio-card p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h1 className="text-2xl font-semibold">{activeProject.title}</h1>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-2xl font-semibold">{activeProject.title}</h1>
+                      {activeProject.audio_filename && activeProject.score_filename && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--sage-soft)] text-[var(--sage)] border border-[#c6e3d4]">
+                          <Layers className="w-3 h-3" />
+                          {t.sourceHybridBadge}
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
                       <span className="font-mono text-[var(--ink)]">
                         {analysis
@@ -731,9 +1139,59 @@ export default function StudioApp() {
                         </>
                       )}
                     </div>
+                    {(activeProject.audio_filename || activeProject.score_filename) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-[var(--ink-muted)]">
+                        {activeProject.audio_filename && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-warm)] border border-[var(--border)] max-w-[260px]"
+                            title={activeProject.audio_filename}
+                          >
+                            <FileAudio className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                            <span className="shrink-0">{t.sourceAudioLabel}:</span>
+                            <span className="truncate text-[var(--ink)]">
+                              {activeProject.audio_filename}
+                            </span>
+                          </span>
+                        )}
+                        {activeProject.score_filename && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-warm)] border border-[var(--border)] max-w-[260px]"
+                            title={activeProject.score_filename}
+                          >
+                            <FileMusic className="w-3 h-3 text-[var(--sage)] shrink-0" />
+                            <span className="shrink-0">{t.sourceScoreLabel}:</span>
+                            <span className="truncate text-[var(--ink)]">
+                              {activeProject.score_filename}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="input-attach-score"
+                      className={`studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer ${
+                        busyAction === "attach-score" ? "opacity-60 pointer-events-none" : ""
+                      }`}
+                    >
+                      <FileMusic className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      {busyAction === "attach-score"
+                        ? t.attachingScore
+                        : activeProject.score_filename
+                          ? t.replaceScore
+                          : t.attachScore}
+                    </label>
+                    <input
+                      ref={attachScoreInputRef}
+                      id="input-attach-score"
+                      type="file"
+                      accept=".musicxml,.xml,.mxl,.mid,.midi"
+                      className="sr-only"
+                      disabled={busyAction === "attach-score"}
+                      onChange={handleAttachScoreFile}
+                    />
                     <a
                       href={api.bundleUrl(activeProject.id, true)}
                       className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"

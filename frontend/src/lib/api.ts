@@ -31,20 +31,44 @@ export const api = {
   project: (id: string) => apiJson<ProjectRecord>(`/api/projects/${id}`),
 
   uploadProject: async (params: {
-    file: File;
+    audioFile?: File | null;
+    scoreFile?: File | null;
     title: string;
     genreProfile: string;
     aiMode: string;
     language?: "en" | "zh";
   }): Promise<ProjectRecord> => {
     const fd = new FormData();
-    fd.append("file", params.file);
+    if (params.audioFile && params.scoreFile) {
+      fd.append("file", params.audioFile);
+      fd.append("score_file", params.scoreFile);
+    } else if (params.audioFile) {
+      fd.append("file", params.audioFile);
+    } else if (params.scoreFile) {
+      fd.append("file", params.scoreFile);
+    } else {
+      throw new Error("Please select an audio file and/or a MusicXML/MIDI score file.");
+    }
     if (params.title.trim()) fd.append("title", params.title.trim());
     fd.append("genre_profile", params.genreProfile);
     fd.append("ai_mode", params.aiMode);
     if (params.language) fd.append("language", params.language);
     fd.append("auto_analyze", "true");
     return apiJson<ProjectRecord>("/api/projects", { method: "POST", body: fd });
+  },
+
+  attachScore: async (
+    id: string,
+    file: File,
+    reanalyze = true
+  ): Promise<ProjectRecord> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("reanalyze", String(reanalyze));
+    return apiJson<ProjectRecord>(`/api/projects/${id}/score`, {
+      method: "POST",
+      body: fd,
+    });
   },
 
   importBundle: async (file: File): Promise<ProjectRecord> => {

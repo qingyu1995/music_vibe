@@ -238,7 +238,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/projects", response_model=ProjectRecord, status_code=201)
     async def create_project(
-        file: Annotated[UploadFile, File(...)],
+        file: Annotated[UploadFile | None, File()] = None,
         score_file: Annotated[UploadFile | None, File()] = None,
         audio_file: Annotated[UploadFile | None, File()] = None,
         title: Annotated[str | None, Form()] = None,
@@ -250,25 +250,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not default_profile_registry.has(genre_profile):
             raise HTTPException(status_code=400, detail=f"Unknown genre profile: {genre_profile}")
 
-        primary_name = Path(file.filename or "audio.wav").name
-        primary_bytes = await file.read()
-        if not primary_bytes:
-            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        if file is None and score_file is None and audio_file is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Upload at least one audio file or symbolic score file (MusicXML/MXL/MIDI).",
+            )
 
-        project_title = (title or Path(primary_name).stem).strip() or "Untitled Track"
         project_id = f"proj_{uuid.uuid4().hex[:10]}"
         resolved_lang = _normalize_lang(language, cfg.language)
 
         ws = orchestrator.workspace_for(project_id)
         saved_audio_name: str | None = None
         saved_score_name: str | None = None
+        fallback_stem: str | None = None
 
-        if is_symbolic_file(primary_name):
-            ws.save_score(primary_name, primary_bytes)
-            saved_score_name = primary_name
-        else:
-            ws.save_audio(primary_name, primary_bytes)
-            saved_audio_name = primary_name
+        if file is not None:
+            primary_name = Path(file.filename or "audio.wav").name
+            primary_bytes = await file.read()
+            if not primary_bytes:
+                raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            fallback_stem = Path(primary_name).stem
+            if is_symbolic_file(primary_name):
+                ws.save_score(primary_name, primary_bytes)
+                saved_score_name = primary_name
+            else:
+                ws.save_audio(primary_name, primary_bytes)
+                saved_audio_name = primary_name
 
         if score_file is not None:
             score_name = Path(score_file.filename or "score.musicxml").name
@@ -283,14 +290,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(status_code=400, detail="Uploaded score_file is empty.")
             ws.save_score(score_name, score_bytes)
             saved_score_name = score_name
+            fallback_stem = fallback_stem or Path(score_name).stem
 
         if audio_file is not None:
             audio_name = Path(audio_file.filename or "audio.wav").name
+            if is_symbolic_file(audio_name):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"'{audio_name}' is a symbolic score file; upload it as score_file instead of audio_file.",
+                )
             audio_bytes = await audio_file.read()
             if not audio_bytes:
                 raise HTTPException(status_code=400, detail="Uploaded audio_file is empty.")
             ws.save_audio(audio_name, audio_bytes)
             saved_audio_name = audio_name
+            fallback_stem = Path(audio_name).stem
+
+        project_title = (title or fallback_stem or "").strip() or "Untitled Track"
 
         record = db.create_project(
             project_id=project_id,
