@@ -22,6 +22,7 @@ class ProjectRecord(BaseModel):
     audio_filename: str | None = None
     genre_profile: str = "modern_pop"
     ai_mode: str = "antigravity"
+    language: str = "en"
     status: str = "created"
     current_stage: str | None = None
     progress: float = 0.0
@@ -73,6 +74,7 @@ class Database:
                     audio_filename TEXT,
                     genre_profile TEXT NOT NULL DEFAULT 'modern_pop',
                     ai_mode TEXT NOT NULL DEFAULT 'antigravity',
+                    language TEXT NOT NULL DEFAULT 'en',
                     status TEXT NOT NULL DEFAULT 'created',
                     current_stage TEXT,
                     progress REAL NOT NULL DEFAULT 0.0,
@@ -96,15 +98,21 @@ class Database:
                 );
                 """
             )
+            # Migrate existing SQLite databases created before language support
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+            if "language" not in columns:
+                conn.execute("ALTER TABLE projects ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
 
     @staticmethod
     def _row_to_project(row: sqlite3.Row) -> ProjectRecord:
+        keys = row.keys()
         return ProjectRecord(
             id=row["id"],
             title=row["title"],
             audio_filename=row["audio_filename"],
             genre_profile=row["genre_profile"],
             ai_mode=row["ai_mode"],
+            language=row["language"] if "language" in keys and row["language"] else "en",
             status=row["status"],
             current_stage=row["current_stage"],
             progress=row["progress"],
@@ -136,6 +144,7 @@ class Database:
         audio_filename: str | None,
         genre_profile: str,
         ai_mode: str,
+        language: str = "en",
         status: str = "created",
         completed_stages: list[str] | None = None,
     ) -> ProjectRecord:
@@ -145,9 +154,9 @@ class Database:
             conn.execute(
                 """
                 INSERT INTO projects (
-                    id, title, audio_filename, genre_profile, ai_mode,
+                    id, title, audio_filename, genre_profile, ai_mode, language,
                     status, progress, completed_stages_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -155,6 +164,7 @@ class Database:
                     audio_filename,
                     genre_profile,
                     ai_mode,
+                    language,
                     status,
                     1.0 if status == "draft_ready" else 0.0,
                     stages_json,
@@ -185,6 +195,7 @@ class Database:
         error_message: str | None = None,
         completed_stages: list[str] | None = None,
         genre_profile: str | None = None,
+        language: str | None = None,
     ) -> ProjectRecord | None:
         existing = self.get_project(project_id)
         if existing is None:
@@ -201,6 +212,7 @@ class Database:
                     error_message = ?,
                     completed_stages_json = ?,
                     genre_profile = ?,
+                    language = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -211,6 +223,7 @@ class Database:
                     error_message if error_message is not None else existing.error_message,
                     json.dumps(completed_stages if completed_stages is not None else existing.completed_stages),
                     genre_profile if genre_profile is not None else existing.genre_profile,
+                    language if language is not None else existing.language,
                     now,
                     project_id,
                 ),

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
 
     # AI Mode & Cloud LLM providers (Gemini & Claude)
     ai_mode: Literal["antigravity", "gemini", "claude", "mock"] = "antigravity"
+    language: Literal["en", "zh"] = "en"
     gemini_api_key: str | None = Field(default=None, validation_alias="GEMINI_API_KEY")
     gemini_model: str = "gemini-2.5-pro"
     anthropic_api_key: str | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")

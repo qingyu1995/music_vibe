@@ -18,6 +18,13 @@ import {
   Volume2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  countCalloutUnits,
+  translateCalloutCategory,
+  translateNotation,
+  translateVisualFocus,
+  useLanguage,
+} from "@/lib/i18n";
 import type {
   CalloutItem,
   MusicalIR,
@@ -34,21 +41,21 @@ import {
 } from "@/remotion/MusicVibeComposition";
 import { buildCompositeTimeline, formatClock } from "@/remotion/timeline";
 
-const VISUAL_FOCUS_LABELS: Record<VisualFocusMode, string> = {
-  melody_contour: "Melody Contour Ribbon",
-  chord_voicing: "Chord Keyboard & Fretboard",
-  rhythm_tempo: "Rhythm & Swing Wheel",
-  vocal_performance: "Vocal Pitch, Vibrato & Dynamics",
-  instrument_spotlight: "Instrument Spotlight",
-};
+const VISUAL_FOCUS_IDS: VisualFocusMode[] = [
+  "melody_contour",
+  "chord_voicing",
+  "rhythm_tempo",
+  "vocal_performance",
+  "instrument_spotlight",
+];
 
-const NOTATION_LABELS: Record<NotationFormat, string> = {
-  western: "Western Staff",
-  jianpu: "Jianpu (简谱)",
-  guitar_tab: "Guitar TAB",
-  dual_western_jianpu: "Dual: Western + Jianpu",
-  dual_western_tab: "Dual: Western + TAB",
-};
+const NOTATION_IDS: NotationFormat[] = [
+  "western",
+  "jianpu",
+  "guitar_tab",
+  "dual_western_jianpu",
+  "dual_western_tab",
+];
 
 const FOCUS_TRACK_COLORS: Record<VisualFocusMode, string> = {
   melody_contour: "#2F6F5B",
@@ -79,6 +86,7 @@ export function VideoStudio({
   onRenderStatusChange,
   onError,
 }: VideoStudioProps) {
+  const { lang, t } = useLanguage();
   const playerRef = useRef<PlayerRef | null>(null);
   const qaAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -103,6 +111,7 @@ export function VideoStudio({
   const [newCalloutBody, setNewCalloutBody] = useState<string>("");
 
   const fps = draft.video_config.fps || 30;
+  const videoLang = draft.video_config.language ?? lang;
   const baseDuration = Math.max(1, analysis.metadata.duration_sec || 10);
 
   const composite = useMemo(
@@ -242,7 +251,7 @@ export function VideoStudio({
   const handleAutoRebuild = async () => {
     setBusy("auto");
     try {
-      const fresh = await api.autoRebuildVideoDraft(projectId, false);
+      const fresh = await api.autoRebuildVideoDraft(projectId, false, videoLang);
       onDraftChange(fresh);
       const val = await api.videoDraftValidation(projectId);
       setValidation(val);
@@ -262,6 +271,7 @@ export function VideoStudio({
         anchor_measure: Math.max(1, Number(qaMeasure) || 1),
         question: qaQuestion.trim(),
         alternative_chord: qaAltChord.trim() || undefined,
+        language: videoLang,
       });
       const updated = { ...draft, qa_comparisons: [...draft.qa_comparisons, qa] };
       onDraftChange(updated);
@@ -296,8 +306,8 @@ export function VideoStudio({
     const m = Math.max(1, Number(newCalloutMeasure) || 1);
     const chord = analysis.harmony.find((c) => c.measure === m);
     const startSec = chord ? chord.start_sec : 0.5;
-    const words = newCalloutBody.trim().split(/\s+/).length;
-    const dur = Math.min(7.0, Math.max(3.6, words / 3.2 + 0.6));
+    const { units } = countCalloutUnits(newCalloutBody);
+    const dur = Math.min(7.0, Math.max(3.6, Math.max(1, units) / 3.2 + 0.6));
     const item: CalloutItem = {
       id: `callout_${Date.now()}`,
       start_sec: Number(startSec.toFixed(2)),
@@ -357,7 +367,7 @@ export function VideoStudio({
                 htmlFor="select-video-res"
                 className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
               >
-                Export Resolution
+                {t.exportResolution}
               </label>
               <select
                 id="select-video-res"
@@ -373,8 +383,8 @@ export function VideoStudio({
                 }
                 className="studio-input px-3 py-1.5 text-xs font-mono"
               >
-                <option value="3840x2160">4K UHD (3840×2160 · Default)</option>
-                <option value="1920x1080">1080p HD (Fast Laptop Export)</option>
+                <option value="3840x2160">{t.res4k}</option>
+                <option value="1920x1080">{t.res1080p}</option>
               </select>
             </div>
 
@@ -383,7 +393,7 @@ export function VideoStudio({
                 htmlFor="select-video-fps"
                 className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
               >
-                Frame Rate
+                {t.frameRate}
               </label>
               <select
                 id="select-video-fps"
@@ -399,8 +409,8 @@ export function VideoStudio({
                 }
                 className="studio-input px-3 py-1.5 text-xs font-mono"
               >
-                <option value={30}>30 fps (Laptop Balanced)</option>
-                <option value={60}>60 fps (Ultra Smooth)</option>
+                <option value={30}>{t.fps30}</option>
+                <option value={60}>{t.fps60}</option>
               </select>
             </div>
 
@@ -409,7 +419,7 @@ export function VideoStudio({
                 htmlFor="select-video-theme"
                 className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
               >
-                Visual Theme
+                {t.visualTheme}
               </label>
               <select
                 id="select-video-theme"
@@ -428,9 +438,35 @@ export function VideoStudio({
                 }
                 className="studio-input px-3 py-1.5 text-xs"
               >
-                <option value="warm_studio">Warm Acoustic Studio</option>
-                <option value="concert_ivory">Concert Ivory</option>
-                <option value="midnight_studio">Midnight Studio</option>
+                <option value="warm_studio">{t.themeWarm}</option>
+                <option value="concert_ivory">{t.themeIvory}</option>
+                <option value="midnight_studio">{t.themeMidnight}</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="select-video-lang"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] mb-1"
+              >
+                {t.videoLanguage}
+              </label>
+              <select
+                id="select-video-lang"
+                value={videoLang}
+                onChange={(e) =>
+                  onDraftChange({
+                    ...draft,
+                    video_config: {
+                      ...draft.video_config,
+                      language: e.target.value as "en" | "zh",
+                    },
+                  })
+                }
+                className="studio-input px-3 py-1.5 text-xs"
+              >
+                <option value="en">{t.langEnOption}</option>
+                <option value="zh">{t.langZhOption}</option>
               </select>
             </div>
           </div>
@@ -441,10 +477,10 @@ export function VideoStudio({
               onClick={handleAutoRebuild}
               disabled={busy === "auto"}
               className="studio-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
-              title="Re-derive readability-paced scenes and callouts from analysis.json"
+              title={t.autoPaceTitle}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${busy === "auto" ? "animate-spin" : ""}`} />
-              Auto-Pace
+              {t.autoPace}
             </button>
 
             <button
@@ -455,7 +491,7 @@ export function VideoStudio({
               className="studio-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              {busy === "save" ? "Saving…" : "Save Draft"}
+              {busy === "save" ? t.saving : t.saveDraft}
             </button>
 
             <button
@@ -471,8 +507,8 @@ export function VideoStudio({
                 <Clapperboard className="w-3.5 h-3.5" />
               )}
               {isRendering
-                ? `Rendering ${Math.round((renderStatus?.progress ?? 0) * 100)}%…`
-                : `Approve Draft & Render ${draft.video_config.resolution === "3840x2160" ? "4K" : "1080p"} MP4`}
+                ? `${t.rendering} ${Math.round((renderStatus?.progress ?? 0) * 100)}%…`
+                : `${t.approveAndRender} ${draft.video_config.resolution === "3840x2160" ? "4K" : "1080p"} MP4`}
             </button>
           </div>
         </div>
@@ -494,7 +530,7 @@ export function VideoStudio({
                   })
                 }
               />
-              <span>Progression Strip</span>
+              <span>{t.progressionStrip}</span>
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
@@ -510,7 +546,7 @@ export function VideoStudio({
                   })
                 }
               />
-              <span>Roman Numerals</span>
+              <span>{t.romanNumerals}</span>
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
@@ -526,14 +562,14 @@ export function VideoStudio({
                   })
                 }
               />
-              <span>Chord-Scales</span>
+              <span>{t.chordScales}</span>
             </label>
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[11px]">
             <span className="text-[var(--ink-muted)]">
-              Total Video: <strong className="text-[var(--ink)]">{formatClock(composite.totalDurationSec)}</strong>
-              {draft.qa_comparisons.length > 0 && ` (+${draft.qa_comparisons.length} Q&A inserts)`}
+              {t.totalVideo}: <strong className="text-[var(--ink)]">{formatClock(composite.totalDurationSec)}</strong>
+              {draft.qa_comparisons.length > 0 && ` (+${draft.qa_comparisons.length} ${t.qaInsertsSuffix})`}
             </span>
             {validation && (
               <span
@@ -548,7 +584,7 @@ export function VideoStudio({
                 ) : (
                   <AlertTriangle className="w-3 h-3" />
                 )}
-                {validation.valid ? "Readability OK" : `${validation.warnings.length} pacing notes`}
+                {validation.valid ? t.readabilityOk : `${validation.warnings.length} ${t.pacingNotes}`}
               </span>
             )}
           </div>
@@ -579,7 +615,7 @@ export function VideoStudio({
                   className="studio-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Download MP4
+                  {t.downloadMp4}
                   {renderStatus.file_size_bytes
                     ? ` (${(renderStatus.file_size_bytes / (1024 * 1024)).toFixed(1)} MB)`
                     : ""}
@@ -605,10 +641,8 @@ export function VideoStudio({
       <div className="studio-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-semibold">Live 4K Play-Through Preview</h3>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Vector-sharp browser preview of the exact Remotion composition—click any block on the timeline below to scrub.
-            </p>
+            <h3 className="text-base font-semibold">{t.livePreviewTitle}</h3>
+            <p className="text-xs text-[var(--ink-muted)]">{t.livePreviewDesc}</p>
           </div>
           <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-[var(--surface-warm)] border border-[var(--border)] text-[var(--ink-muted)]">
             {draft.video_config.resolution} @ {fps}fps
@@ -634,13 +668,11 @@ export function VideoStudio({
       <div className="studio-card p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-semibold">Multi-Track Storyboard Timeline</h3>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Click any section, progression, callout, or Q&amp;A insert to jump the 4K preview straight to that cue.
-            </p>
+            <h3 className="text-base font-semibold">{t.timelineTitle}</h3>
+            <p className="text-xs text-[var(--ink-muted)]">{t.timelineDesc}</p>
           </div>
           <span className="text-xs font-mono text-[var(--ink-muted)]">
-            0:00 – {formatClock(baseDuration)} track
+            0:00 – {formatClock(baseDuration)} {t.trackUnit}
           </span>
         </div>
 
@@ -648,7 +680,7 @@ export function VideoStudio({
           {/* Track A: Sections & Dynamic Visual Focus */}
           <div className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-3 sm:col-span-2 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
-              Sections &amp; Focus
+              {t.trackSections}
             </div>
             <div className="col-span-9 sm:col-span-10 relative h-9 rounded-lg bg-[var(--surface-warm)] border border-[var(--border)] overflow-hidden">
               {draft.scenes.map((sc) => {
@@ -665,7 +697,7 @@ export function VideoStudio({
                       backgroundColor: FOCUS_TRACK_COLORS[sc.visual_focus] ?? "#B64823",
                     }}
                     className="absolute top-1 bottom-1 rounded-md px-2 text-left text-[11px] font-semibold text-white truncate hover:brightness-110 transition cursor-pointer"
-                    title={`${sc.title} · ${VISUAL_FOCUS_LABELS[sc.visual_focus]} (m.${sc.start_measure}–${sc.end_measure})`}
+                    title={`${sc.title} · ${translateVisualFocus(sc.visual_focus, lang)} (m.${sc.start_measure}–${sc.end_measure})`}
                   >
                     {sc.title}
                   </button>
@@ -677,7 +709,7 @@ export function VideoStudio({
           {/* Track B: Recognized Chord Progressions */}
           <div className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-3 sm:col-span-2 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
-              Progressions
+              {t.trackProgressions}
             </div>
             <div className="col-span-9 sm:col-span-10 relative h-8 rounded-lg bg-[var(--surface-warm)] border border-[var(--border)] overflow-hidden">
               {analysis.progressions.length > 0 ? (
@@ -705,7 +737,7 @@ export function VideoStudio({
                 })
               ) : (
                 <div className="h-full flex items-center px-3 text-[11px] text-[var(--ink-muted)]">
-                  Sliding 4-chord phrase window active
+                  {t.slidingWindowActive}
                 </div>
               )}
             </div>
@@ -714,7 +746,7 @@ export function VideoStudio({
           {/* Track C: Timed Theory & Vocal Callouts */}
           <div className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-3 sm:col-span-2 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
-              Callouts ({draft.callouts.length})
+              {t.trackCallouts} ({draft.callouts.length})
             </div>
             <div className="col-span-9 sm:col-span-10 relative h-8 rounded-lg bg-[var(--surface-warm)] border border-[var(--border)] overflow-hidden">
               {draft.callouts.map((c) => {
@@ -739,7 +771,7 @@ export function VideoStudio({
           {/* Track D: Q&A Pause-and-Compare Inserts */}
           <div className="grid grid-cols-12 gap-2 items-center">
             <div className="col-span-3 sm:col-span-2 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
-              Q&amp;A Inserts ({draft.qa_comparisons.length})
+              {t.trackQaInserts} ({draft.qa_comparisons.length})
             </div>
             <div className="col-span-9 sm:col-span-10 relative h-8 rounded-lg bg-[var(--surface-warm)] border border-[var(--border)] overflow-hidden">
               {draft.qa_comparisons.length > 0 ? (
@@ -752,7 +784,7 @@ export function VideoStudio({
                       onClick={() => seekPlayerToQA(qa.id)}
                       style={{ left: `${left}%` }}
                       className="absolute top-1 bottom-1 rounded-full px-2.5 bg-[var(--ink)] text-[#faf7f2] text-[10px] font-mono font-semibold hover:bg-[var(--accent)] transition cursor-pointer"
-                      title={`Preview Pause & Compare at m.${qa.anchor_measure}: ${qa.original.chord_symbol} vs ${qa.alternative.chord_symbol}`}
+                      title={`m.${qa.anchor_measure}: ${qa.original.chord_symbol} vs ${qa.alternative.chord_symbol}`}
                     >
                       A/B @ m.{qa.anchor_measure}
                     </button>
@@ -760,7 +792,7 @@ export function VideoStudio({
                 })
               ) : (
                 <div className="h-full flex items-center px-3 text-[11px] text-[var(--ink-muted)]">
-                  No Pause-and-Compare inserts yet — add one in the Draft Q&amp;A tab below
+                  {t.noQaInsertsYet}
                 </div>
               )}
             </div>
@@ -774,9 +806,9 @@ export function VideoStudio({
           <div className="flex gap-2">
             {(
               [
-                ["scenes", `Scene Cards (${draft.scenes.length})`],
-                ["callouts", `Timed Callouts (${draft.callouts.length})`],
-                ["qa", `Draft Q&A A/B (${draft.qa_comparisons.length})`],
+                ["scenes", `${t.tabSceneCards} (${draft.scenes.length})`],
+                ["callouts", `${t.tabTimedCallouts} (${draft.callouts.length})`],
+                ["qa", `${t.tabDraftQa} (${draft.qa_comparisons.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -799,7 +831,7 @@ export function VideoStudio({
             onClick={() => setShowRawJson((v) => !v)}
             className="text-[11px] font-mono text-[var(--ink-muted)] hover:text-[var(--ink)] underline cursor-pointer"
           >
-            {showRawJson ? "Hide Developer JSON" : "Developer JSON"}
+            {showRawJson ? t.hideDeveloperJson : t.developerJson}
           </button>
         </div>
 
@@ -817,7 +849,7 @@ export function VideoStudio({
                       type="button"
                       onClick={() => seekPlayerToMusicSec(scene.start_sec)}
                       className="w-6 h-6 rounded-full bg-[var(--ink)] text-white flex items-center justify-center hover:bg-[var(--accent)] cursor-pointer shrink-0"
-                      title={`Preview ${scene.title}`}
+                      title={scene.title}
                     >
                       <Play className="w-3 h-3" />
                     </button>
@@ -836,7 +868,7 @@ export function VideoStudio({
 
                 <div className="md:col-span-4">
                   <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                    Dynamic Focus Visualizer
+                    {t.dynamicFocusVisualizer}
                   </label>
                   <select
                     value={scene.visual_focus}
@@ -850,9 +882,9 @@ export function VideoStudio({
                     }}
                     className="studio-input w-full px-2.5 py-1.5 text-xs"
                   >
-                    {Object.entries(VISUAL_FOCUS_LABELS).map(([k, label]) => (
+                    {VISUAL_FOCUS_IDS.map((k) => (
                       <option key={k} value={k}>
-                        {label}
+                        {translateVisualFocus(k, lang)}
                       </option>
                     ))}
                   </select>
@@ -860,7 +892,7 @@ export function VideoStudio({
 
                 <div className="md:col-span-4">
                   <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                    Sheet Music View
+                    {t.sheetMusicView}
                   </label>
                   <select
                     value={scene.notation_mode}
@@ -874,9 +906,9 @@ export function VideoStudio({
                     }}
                     className="studio-input w-full px-2.5 py-1.5 text-xs"
                   >
-                    {Object.entries(NOTATION_LABELS).map(([k, label]) => (
+                    {NOTATION_IDS.map((k) => (
                       <option key={k} value={k}>
-                        {label}
+                        {translateNotation(k, lang)}
                       </option>
                     ))}
                   </select>
@@ -894,7 +926,7 @@ export function VideoStudio({
               className="studio-surface p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
             >
               <div className="sm:col-span-2">
-                <label className="block text-[11px] font-medium mb-1">Measure</label>
+                <label className="block text-[11px] font-medium mb-1">{t.measureLabel}</label>
                 <input
                   type="number"
                   min={1}
@@ -904,7 +936,7 @@ export function VideoStudio({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[11px] font-medium mb-1">Category</label>
+                <label className="block text-[11px] font-medium mb-1">{t.categoryLabel}</label>
                 <select
                   value={newCalloutCategory}
                   onChange={(e) =>
@@ -912,31 +944,31 @@ export function VideoStudio({
                   }
                   className="studio-input w-full px-2 py-1.5 text-xs"
                 >
-                  <option value="harmony">Harmony</option>
-                  <option value="melody">Melody</option>
-                  <option value="rhythm">Rhythm</option>
-                  <option value="vocal">Vocal</option>
-                  <option value="instrument">Instrument</option>
-                  <option value="overview">Overview</option>
+                  <option value="harmony">{translateCalloutCategory("harmony", lang)}</option>
+                  <option value="melody">{translateCalloutCategory("melody", lang)}</option>
+                  <option value="rhythm">{translateCalloutCategory("rhythm", lang)}</option>
+                  <option value="vocal">{translateCalloutCategory("vocal", lang)}</option>
+                  <option value="instrument">{translateCalloutCategory("instrument", lang)}</option>
+                  <option value="overview">{translateCalloutCategory("overview", lang)}</option>
                 </select>
               </div>
               <div className="sm:col-span-3">
-                <label className="block text-[11px] font-medium mb-1">Callout Title</label>
+                <label className="block text-[11px] font-medium mb-1">{t.calloutTitleLabel}</label>
                 <input
                   value={newCalloutTitle}
                   onChange={(e) => setNewCalloutTitle(e.target.value)}
-                  placeholder="e.g., Borrowed iv Color"
+                  placeholder={t.calloutTitlePlaceholder}
                   className="studio-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div className="sm:col-span-3">
                 <label className="block text-[11px] font-medium mb-1">
-                  Concise Note (≤ 22 words)
+                  {t.conciseNoteLabel}
                 </label>
                 <input
                   value={newCalloutBody}
                   onChange={(e) => setNewCalloutBody(e.target.value)}
-                  placeholder="Minor iv adds bittersweet pull to I."
+                  placeholder={t.conciseNotePlaceholder}
                   className="studio-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -947,14 +979,18 @@ export function VideoStudio({
                   className="studio-btn-primary w-full px-3 py-1.5 text-xs flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add Note
+                  {t.addNote}
                 </button>
               </div>
             </form>
 
             <div className="space-y-2.5">
               {draft.callouts.map((c, idx) => {
-                const wordCount = c.body.trim().split(/\s+/).filter(Boolean).length;
+                const counts = countCalloutUnits(c.body);
+                const overLimit = counts.units > 22;
+                const badgeText = counts.isCjk
+                  ? `${Math.round(counts.units * 2)}/44 ${t.charsUnit}`
+                  : `${counts.words}/22 ${t.wordsUnit}`;
                 return (
                   <div
                     key={c.id}
@@ -970,21 +1006,21 @@ export function VideoStudio({
                           ▶ m.{c.anchor_measure} ({c.start_sec.toFixed(1)}s–{c.end_sec.toFixed(1)}s)
                         </button>
                         <span className="px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[10px] uppercase font-mono">
-                          {c.category}
+                          {translateCalloutCategory(c.category, lang)}
                         </span>
                         <span
                           className={`text-[10px] font-mono ${
-                            wordCount > 22 ? "text-[var(--accent)] font-bold" : "text-[var(--ink-muted)]"
+                            overLimit ? "text-[var(--accent)] font-bold" : "text-[var(--ink-muted)]"
                           }`}
                         >
-                          {wordCount}/22 words
+                          {badgeText}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleDeleteCallout(c.id)}
                         className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                        title="Delete callout"
+                        title={t.deleteCallout}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1021,8 +1057,8 @@ export function VideoStudio({
         {activeEditorTab === "qa" && (
           <div className="space-y-4">
             <p className="text-xs text-[var(--ink-muted)]">
-              Ask why a specific chord works at any measure—Music Vibe synthesizes local{" "}
-              <strong>Original (A)</strong> and <strong>Alternative (B)</strong> audio clips in the track&rsquo;s tempo and splices a Pause-and-Compare split screen into the 4K video.
+              {t.qaIntro1} <strong>{t.qaOriginalA}</strong> {t.qaAnd}{" "}
+              <strong>{t.qaAlternativeB}</strong> {t.qaIntro2}
             </p>
 
             <form
@@ -1031,7 +1067,7 @@ export function VideoStudio({
             >
               <div className="sm:col-span-3">
                 <label htmlFor="qa-measure" className="block text-xs font-medium mb-1">
-                  Measure &amp; Chord
+                  {t.measureAndChord}
                 </label>
                 <select
                   id="qa-measure"
@@ -1048,25 +1084,25 @@ export function VideoStudio({
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="qa-alt-chord" className="block text-xs font-medium mb-1">
-                  Compare vs. Chord
+                  {t.compareVsChord}
                 </label>
                 <input
                   id="qa-alt-chord"
                   value={qaAltChord}
                   onChange={(e) => setQaAltChord(e.target.value)}
-                  placeholder="e.g., F7 or Cm"
+                  placeholder={t.compareVsPlaceholder}
                   className="studio-input w-full px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <div className="sm:col-span-5">
                 <label htmlFor="qa-question" className="block text-xs font-medium mb-1">
-                  Your Question
+                  {t.yourQuestion}
                 </label>
                 <input
                   id="qa-question"
                   value={qaQuestion}
                   onChange={(e) => setQaQuestion(e.target.value)}
-                  placeholder="Why use this chord instead of the diatonic option?"
+                  placeholder={t.yourQuestionPlaceholder}
                   className="studio-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -1078,7 +1114,7 @@ export function VideoStudio({
                   className="studio-btn-primary w-full px-3 py-2 text-xs flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  {busy === "qa" ? "Synthesizing…" : "Generate A/B"}
+                  {busy === "qa" ? t.synthesizing : t.generateAb}
                 </button>
               </div>
             </form>
@@ -1092,8 +1128,9 @@ export function VideoStudio({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-mono font-semibold text-[var(--accent)]">
-                        Pause &amp; Compare @ m.{qa.anchor_measure} ({qa.trigger_sec.toFixed(1)}s · +
-                        {qa.duration_sec}s)
+                        {lang === "zh"
+                          ? `${t.pauseCompareAt} ${qa.anchor_measure} 小节 (${qa.trigger_sec.toFixed(1)}s · +${qa.duration_sec}s)`
+                          : `${t.pauseCompareAt}${qa.anchor_measure} (${qa.trigger_sec.toFixed(1)}s · +${qa.duration_sec}s)`}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -1102,14 +1139,14 @@ export function VideoStudio({
                           className="studio-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
-                          Preview in Video
+                          {t.previewInVideo}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteQA(qa.id)}
                           disabled={busy === `del_${qa.id}`}
                           className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer p-1"
-                          title="Remove Q&A insert"
+                          title={t.removeQaInsert}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1143,7 +1180,7 @@ export function VideoStudio({
                           }`}
                         >
                           <Volume2 className="w-3.5 h-3.5" />
-                          {playingClip === `${qa.id}_a` ? "Stop A" : "Hear A"}
+                          {playingClip === `${qa.id}_a` ? t.stopA : t.hearA}
                         </button>
                       </div>
 
@@ -1166,7 +1203,7 @@ export function VideoStudio({
                           }`}
                         >
                           <Volume2 className="w-3.5 h-3.5" />
-                          {playingClip === `${qa.id}_b` ? "Stop B" : "Hear B"}
+                          {playingClip === `${qa.id}_b` ? t.stopB : t.hearB}
                         </button>
                       </div>
                     </div>

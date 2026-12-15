@@ -30,11 +30,14 @@ def export_essay_markdown(hydrated: HydratedEssay) -> bytes:
     """Export clean standalone Markdown with YAML frontmatter and resolved timestamps."""
     cite_map = {c.token: c for c in hydrated.citations}
     resolved = _replace_citation_tokens_markdown(hydrated.markdown, cite_map)
+    is_zh = hydrated.language.startswith("zh")
+    title_suffix = "乐理与演唱分析" if is_zh else "Music Theory Analysis"
     frontmatter = (
         "---\n"
-        f'title: "{hydrated.title} — Music Theory Analysis"\n'
+        f'title: "{hydrated.title} — {title_suffix}"\n'
         f'genre_profile: "{hydrated.genre_profile}"\n'
         f'depth: "{hydrated.depth}"\n'
+        f'language: "{hydrated.language}"\n'
         f'provider: "{hydrated.provider}"\n'
         f"verified_citations: {hydrated.validation.valid_count}/{hydrated.validation.total_citations}\n"
         "---\n\n"
@@ -89,8 +92,10 @@ def _body_md_to_html(body: str, cite_map: dict[str, CitationRef]) -> str:
     return "\n".join(blocks)
 
 
-def export_essay_print_html(ir: MusicalIR, hydrated: HydratedEssay) -> str:
+def export_essay_print_html(ir: MusicalIR, hydrated: HydratedEssay, *, language: str | None = None) -> str:
     """Render an editorial Print-to-PDF HTML document with inline SVG score excerpts."""
+    lang = (language or hydrated.language or "en").lower()
+    is_zh = lang.startswith("zh")
     cite_map = {c.token: c for c in hydrated.citations}
     excerpt_map = {e.id: e for e in hydrated.excerpts}
 
@@ -112,12 +117,17 @@ def export_essay_print_html(ir: MusicalIR, hydrated: HydratedEssay) -> str:
     if ir.vocal_analysis.present and ir.vocal_analysis.overall_summary:
         vr = ir.vocal_analysis.range
         vs = ir.vocal_analysis.overall_summary
+        lbl_range = "人声音域" if is_zh else "Vocal Range"
+        lbl_int = "音准表现" if is_zh else "Intonation"
+        lbl_vib = "平均颤音" if is_zh else "Avg Vibrato"
+        lbl_dyn = "动态范围" if is_zh else "Dynamic Range"
+        lbl_det = "已检测" if is_zh else "Detected"
         vocal_strip = (
             '<div class="meta-strip">'
-            f"<div><strong>Vocal Range</strong><span>{escape(vr.low + '–' + vr.high) if vr else 'Detected'}</span></div>"
-            f"<div><strong>Intonation</strong><span>{round(vs.pitch_accuracy_score * 100)}%</span></div>"
-            f"<div><strong>Avg Vibrato</strong><span>{vs.vibrato_avg_rate_hz:.1f} Hz</span></div>"
-            f"<div><strong>Dynamic Range</strong><span>{vs.dynamic_range_db:.1f} dB</span></div>"
+            f"<div><strong>{lbl_range}</strong><span>{escape(vr.low + '–' + vr.high) if vr else lbl_det}</span></div>"
+            f"<div><strong>{lbl_int}</strong><span>{round(vs.pitch_accuracy_score * 100)}%</span></div>"
+            f"<div><strong>{lbl_vib}</strong><span>{vs.vibrato_avg_rate_hz:.1f} Hz</span></div>"
+            f"<div><strong>{lbl_dyn}</strong><span>{vs.dynamic_range_db:.1f} dB</span></div>"
             "</div>"
         )
 
@@ -125,21 +135,29 @@ def export_essay_print_html(ir: MusicalIR, hydrated: HydratedEssay) -> str:
     key_lbl = escape(ir.metadata.global_key.label)
     bpm = round(ir.metadata.bpm_global)
     val = hydrated.validation
+    html_lang = "zh-CN" if is_zh else "en"
+    doc_title = f"{title} — {'乐理与演唱分析文章' if is_zh else 'Music Theory Analysis Essay'}"
+    toolbar_meta = (
+        f"已验证小节引用：{val.valid_count}/{val.total_citations} · 深度：{escape(hydrated.depth)} · 引擎：{escape(hydrated.provider)}"
+        if is_zh
+        else f"Verified Citations: {val.valid_count}/{val.total_citations} · Depth: {escape(hydrated.depth)} · Generator: {escape(hydrated.provider)}"
+    )
+    print_btn_label = "打印 / 保存 PDF" if is_zh else "Print / Save PDF"
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{html_lang}">
 <head>
   <meta charset="utf-8" />
-  <title>{title} — Music Theory Analysis Essay</title>
+  <title>{doc_title}</title>
   <style>
     @page {{ size: letter portrait; margin: 0.65in; }}
-    body {{ font-family: Georgia, "Times New Roman", serif; color: #1b1917; background: #faf7f2; margin: 0; padding: 28px; line-height: 1.65; }}
+    body {{ font-family: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", "PingFang SC", "Microsoft YaHei", serif; color: #1b1917; background: #faf7f2; margin: 0; padding: 28px; line-height: 1.7; }}
     .page {{ max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #e4ddd1; border-radius: 14px; padding: 36px 42px; }}
-    .toolbar {{ display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; margin-bottom: 24px; border-bottom: 1px solid #e4ddd1; font-family: system-ui, sans-serif; font-size: 12px; color: #615a52; }}
+    .toolbar {{ display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; margin-bottom: 24px; border-bottom: 1px solid #e4ddd1; font-family: system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; font-size: 12px; color: #615a52; }}
     .print-btn {{ background: #b64823; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-weight: 600; cursor: pointer; }}
     h1 {{ font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }}
-    .subtitle {{ font-family: system-ui, sans-serif; font-size: 13px; color: #615a52; margin-bottom: 20px; }}
-    .meta-strip {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f3eee5; border: 1px solid #e4ddd1; border-radius: 10px; padding: 12px 16px; margin: 16px 0 24px; font-family: system-ui, sans-serif; font-size: 12px; }}
+    .subtitle {{ font-family: system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; font-size: 13px; color: #615a52; margin-bottom: 20px; }}
+    .meta-strip {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f3eee5; border: 1px solid #e4ddd1; border-radius: 10px; padding: 12px 16px; margin: 16px 0 24px; font-family: system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; font-size: 12px; }}
     .meta-strip strong {{ display: block; color: #615a52; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }}
     .meta-strip span {{ font-family: ui-monospace, monospace; font-size: 14px; font-weight: 600; color: #1b1917; }}
     h2 {{ font-size: 20px; margin: 28px 0 10px; border-bottom: 1px solid #ece6db; padding-bottom: 6px; }}
@@ -160,8 +178,8 @@ def export_essay_print_html(ir: MusicalIR, hydrated: HydratedEssay) -> str:
 <body>
   <div class="page">
     <div class="toolbar">
-      <span>Verified Citations: {val.valid_count}/{val.total_citations} · Depth: {escape(hydrated.depth)} · Generator: {escape(hydrated.provider)}</span>
-      <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+      <span>{toolbar_meta}</span>
+      <button class="print-btn" onclick="window.print()">{print_btn_label}</button>
     </div>
     <h1>{title}</h1>
     <div class="subtitle">{key_lbl} · {bpm} BPM ({escape(ir.metadata.feel.type)}) · {escape(hydrated.genre_profile.replace('_', ' ').title())}</div>

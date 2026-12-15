@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+import sys
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +20,20 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 from music_vibe import __version__
+
+logger = logging.getLogger("music_vibe.startup")
+
+
+def _startup_log(message: str) -> None:
+    """Emit immediate startup progress when launched via `music-vibe start`."""
+    logger.info(message)
+    if os.environ.get("MUSIC_VIBE_CLI_START") == "1":
+        sys.stdout.write(f"[music-vibe] {message}\n")
+        sys.stdout.flush()
+
+
+_startup_log("Loading MIR, sheet music notation, essay, and theory modules...")
+
 from music_vibe.config import Settings, get_settings
 from music_vibe.core import (
     Database,
@@ -61,6 +79,26 @@ from music_vibe.theory.ir import NotationFormat
 from music_vibe.video import VideoRenderRunner, detect_best_h264_encoder
 
 
+def _normalize_lang(language: str | None, default: str = "en") -> str:
+    raw = (language or default or "en").strip().lower()
+    return "zh" if raw.startswith("zh") else "en"
+
+
+def _build_content_disposition(title: str, suffix: str, fallback_stem: str) -> str:
+    """Build a latin-1 safe RFC 5987 Content-Disposition attachment header for Unicode filenames."""
+    unicode_slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in title).strip("_-") or fallback_stem
+    ascii_raw = "".join(
+        ch if (ch.isascii() and ch.isalnum()) or ch in "-_" else "_" for ch in unicode_slug
+    ).strip("_-")
+    ascii_slug = ascii_raw if any(ch.isascii() and ch.isalnum() for ch in ascii_raw) else fallback_stem
+    ascii_filename = f"{ascii_slug}{suffix}"
+    utf8_filename = f"{unicode_slug}{suffix}"
+    if utf8_filename == ascii_filename:
+        return f'attachment; filename="{ascii_filename}"'
+    encoded = quote(utf8_filename, safe="")
+    return f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{encoded}"
+
+
 class AnalyzeRequest(BaseModel):
     force_stages: list[str] = Field(default_factory=list)
 
@@ -70,16 +108,19 @@ class RegenerateEssayRequest(BaseModel):
     custom_focus: str | None = None
     ai_mode: str | None = None
     excerpt_format: NotationFormat = "jianpu"
+    language: Literal["en", "zh"] | None = None
 
 
 class DraftQARequest(BaseModel):
     anchor_measure: int = Field(ge=1)
-    question: str = Field(min_length=3)
+    question: str = Field(min_length=2)
     alternative_chord: str | None = None
+    language: Literal["en", "zh"] | None = None
 
 
 class AutoStoryboardRequest(BaseModel):
     reset_qa: bool = False
+    language: Literal["en", "zh"] | None = None
 
 
 class VideoRenderRequest(BaseModel):
@@ -89,6 +130,7 @@ class VideoRenderRequest(BaseModel):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
+    _startup_log(f"Preparing data workspace and SQLite database at {cfg.db_path}...")
     cfg.ensure_dirs()
 
     db = Database(cfg.db_path)
@@ -99,6 +141,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stem_backend=cfg.stem_backend,
         transcription_backend=cfg.transcription_backend,
         muscriptor_model_size=cfg.muscriptor_model_size,
+    )
+    _startup_log(
+        f"Initialized engines: AI={llm_provider.provider_name}, MIR={mir_runner.name}, "
+        f"VocalCritic={vocal_critic.name}, Profiles={len(default_profile_registry.list_profiles())}"
     )
     video_renderer = VideoRenderRunner(api_base_url=f"http://{cfg.host}:{cfg.port}")
     orchestrator = PipelineOrchestrator(
@@ -113,7 +159,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        _startup_log("Starting embedded sequential background worker...")
         orchestrator.start_worker()
+        _startup_log(f"Backend server ready at http://{cfg.host}:{cfg.port}")
         try:
             yield
         finally:
@@ -149,6 +197,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "deployment_mode": "laptop_lightweight",
             "ai_mode": cfg.ai_mode,
+            "default_language": cfg.language,
+            "supported_languages": ["en", "zh"],
             "active_llm_provider": llm_provider.provider_name,
             "mir_runner": mir_runner.name,
             "vocal_critic_backend": vocal_critic.name,
@@ -176,6 +226,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title: Annotated[str | None, Form()] = None,
         genre_profile: Annotated[str, Form()] = "modern_pop",
         ai_mode: Annotated[str | None, Form()] = None,
+        language: Annotated[str | None, Form()] = None,
         auto_analyze: Annotated[bool, Form()] = True,
     ) -> ProjectRecord:
         if not default_profile_registry.has(genre_profile):
@@ -184,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         filename = Path(file.filename or "audio.wav").name
         project_title = (title or Path(filename).stem).strip() or "Untitled Track"
         project_id = f"proj_{uuid.uuid4().hex[:10]}"
+        resolved_lang = _normalize_lang(language, cfg.language)
 
         content = await file.read()
         if not content:
@@ -198,6 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             audio_filename=filename,
             genre_profile=genre_profile,
             ai_mode=ai_mode or cfg.ai_mode,
+            language=resolved_lang,
         )
 
         if auto_analyze:
@@ -230,6 +283,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             audio_filename=manifest.audio_filename,
             genre_profile=profile_id,
             ai_mode=manifest.ai_mode,
+            language=_normalize_lang(manifest.language, cfg.language),
             status=status,
             completed_stages=cached,
         )
@@ -251,11 +305,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Project not found")
         ws = orchestrator.workspace_for(project_id)
         data = export_bundle_bytes(record, ws, include_audio=include_audio)
-        safe_slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+        disposition = _build_content_disposition(record.title, ".mvibe.zip", project_id)
         return Response(
             content=data,
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}.mvibe.zip"'},
+            headers={"Content-Disposition": disposition},
         )
 
     @app.post("/api/projects/{project_id}/analyze")
@@ -365,6 +419,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_id: str,
         export_type: Annotated[str, Query()] = "svg",
         notation_format: Annotated[NotationFormat, Query(alias="format")] = "dual_western_jianpu",
+        language: Annotated[str | None, Query()] = None,
     ) -> Response:
         record = db.get_project(project_id)
         if record is None:
@@ -374,31 +429,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if ir is None:
             raise HTTPException(status_code=404, detail="Analysis not ready yet")
 
-        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
-
         if export_type == "musicxml":
             data = export_musicxml_bytes(ir)
             return Response(
                 content=data,
                 media_type="application/vnd.recordare.musicxml+xml",
-                headers={"Content-Disposition": f'attachment; filename="{slug}.musicxml"'},
+                headers={
+                    "Content-Disposition": _build_content_disposition(record.title, ".musicxml", project_id)
+                },
             )
         if export_type == "midi":
             data = export_midi_bytes(ir)
             return Response(
                 content=data,
                 media_type="audio/midi",
-                headers={"Content-Disposition": f'attachment; filename="{slug}.mid"'},
+                headers={
+                    "Content-Disposition": _build_content_disposition(record.title, ".mid", project_id)
+                },
             )
 
         result = render_sheet_music(ir, notation_format)
         if export_type == "print_html":
-            return HTMLResponse(content=render_printable_html(ir, result))
+            resolved_lang = _normalize_lang(language, record.language)
+            return HTMLResponse(content=render_printable_html(ir, result, language=resolved_lang))
         if export_type == "svg":
             return Response(
                 content=result.svg.encode("utf-8"),
                 media_type="image/svg+xml",
-                headers={"Content-Disposition": f'attachment; filename="{slug}_{notation_format}.svg"'},
+                headers={
+                    "Content-Disposition": _build_content_disposition(
+                        record.title, f"_{notation_format}.svg", project_id
+                    )
+                },
             )
         raise HTTPException(status_code=400, detail=f"Unsupported export_type: {export_type}")
 
@@ -407,7 +469,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_id: str,
         excerpt_format: Annotated[NotationFormat, Query()] = "jianpu",
     ) -> HydratedEssay:
-        if db.get_project(project_id) is None:
+        record = db.get_project(project_id)
+        if record is None:
             raise HTTPException(status_code=404, detail="Project not found")
         ws = orchestrator.workspace_for(project_id)
         markdown = ws.load_essay()
@@ -421,6 +484,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             project_id=project_id,
             depth=meta.get("depth", "intermediate"),
             provider=meta.get("provider", "antigravity"),
+            language=meta.get("language", record.language),
             excerpt_format=excerpt_format,
         )
 
@@ -435,16 +499,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Run analysis before regenerating essay")
         profile = default_profile_registry.get(record.genre_profile)
         provider = create_llm_provider(cfg, override_mode=req.ai_mode or record.ai_mode)
+        resolved_lang = _normalize_lang(req.language, record.language)
         markdown = await provider.generate_essay(
-            ir, profile, depth=req.depth, custom_focus=req.custom_focus
+            ir,
+            profile,
+            depth=req.depth,
+            custom_focus=req.custom_focus,
+            language=resolved_lang,
         )
-        ws.save_essay(markdown, depth=req.depth, provider=provider.provider_name)
+        ws.save_essay(markdown, depth=req.depth, provider=provider.provider_name, language=resolved_lang)
+        if req.language and resolved_lang != record.language:
+            db.update_project(project_id, language=resolved_lang)
         return validate_and_hydrate_essay(
             markdown,
             ir,
             project_id=project_id,
             depth=req.depth,
             provider=provider.provider_name,
+            language=resolved_lang,
             excerpt_format=req.excerpt_format,
         )
 
@@ -453,6 +525,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_id: str,
         export_type: Annotated[str, Query()] = "markdown",
         excerpt_format: Annotated[NotationFormat, Query()] = "jianpu",
+        language: Annotated[str | None, Query()] = None,
     ) -> Response:
         record = db.get_project(project_id)
         if record is None:
@@ -463,23 +536,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if markdown is None or ir is None:
             raise HTTPException(status_code=404, detail="Essay not ready yet")
         meta = ws.load_essay_meta()
+        resolved_lang = _normalize_lang(language, meta.get("language", record.language))
         hydrated = validate_and_hydrate_essay(
             markdown,
             ir,
             project_id=project_id,
             depth=meta.get("depth", "intermediate"),
             provider=meta.get("provider", "antigravity"),
+            language=meta.get("language", record.language),
             excerpt_format=excerpt_format,
         )
-        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
         if export_type == "markdown":
             return Response(
                 content=export_essay_markdown(hydrated),
                 media_type="text/markdown; charset=utf-8",
-                headers={"Content-Disposition": f'attachment; filename="{slug}_analysis.md"'},
+                headers={
+                    "Content-Disposition": _build_content_disposition(record.title, "_analysis.md", project_id)
+                },
             )
         if export_type == "print_html":
-            return HTMLResponse(content=export_essay_print_html(ir, hydrated))
+            return HTMLResponse(content=export_essay_print_html(ir, hydrated, language=resolved_lang))
         raise HTTPException(status_code=400, detail=f"Unsupported export_type: {export_type}")
 
     @app.get("/api/projects/{project_id}/video/draft", response_model=StoryboardDraft)
@@ -516,9 +592,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Run analysis before building video storyboard")
         existing = ws.load_storyboard()
         profile = default_profile_registry.get(record.genre_profile)
-        fresh = build_initial_storyboard(ir, profile)
+        resolved_lang = _normalize_lang(
+            req.language if req else None,
+            existing.video_config.language if existing else record.language,
+        )
+        fresh = build_initial_storyboard(ir, profile, language=resolved_lang)
         if existing is not None:
-            fresh.video_config = existing.video_config
+            fresh.video_config = existing.video_config.model_copy(update={"language": resolved_lang})
             if not (req and req.reset_qa):
                 fresh.qa_comparisons = existing.qa_comparisons
         ws.save_storyboard(fresh)
@@ -544,11 +624,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Analysis and video draft must exist first")
 
         provider = create_llm_provider(cfg, override_mode=record.ai_mode)
+        resolved_lang = _normalize_lang(req.language, draft.video_config.language or record.language)
         qa_segment = await provider.answer_draft_qa(
             ir,
             anchor_measure=req.anchor_measure,
             question=req.question,
             alternative_chord=req.alternative_chord,
+            language=resolved_lang,
         )
         qa_segment = synthesize_qa_comparison_audio(ir, qa_segment, ws.qa_audio_dir)
         draft.qa_comparisons.append(qa_segment)
@@ -627,7 +709,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         mp4_path = ws.video_output_path()
         if not mp4_path.exists():
             raise HTTPException(status_code=404, detail="Rendered MP4 not found. Trigger video render first.")
-        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_") or project_id
+        slug = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in record.title).strip("_-") or project_id
         return FileResponse(path=mp4_path, media_type="video/mp4", filename=f"{slug}_analysis_4k.mp4")
 
     return app

@@ -162,6 +162,7 @@ def validate_and_hydrate_essay(
     project_id: str,
     depth: str = "intermediate",
     provider: str = "antigravity",
+    language: str = "en",
     excerpt_format: NotationFormat = "jianpu",
     max_excerpts: int = 3,
 ) -> HydratedEssay:
@@ -193,9 +194,12 @@ def validate_and_hydrate_essay(
 
     raw_sections = _split_markdown_sections(markdown)
     sections: list[EssaySection] = []
+    used_slugs: set[str] = set()
 
     for idx, (sec_title, level, body) in enumerate(raw_sections):
-        sec_slug = re.sub(r"[^a-z0-9]+", "-", sec_title.lower()).strip("-") or f"sec-{idx + 1}"
+        base_slug = re.sub(r"[^a-z0-9]+", "-", sec_title.lower()).strip("-") or f"sec-{idx + 1}"
+        sec_slug = base_slug if base_slug not in used_slugs else f"{base_slug}-{idx + 1}"
+        used_slugs.add(sec_slug)
         sec_cites = _extract_citations_from_text(body, ir, max_measure)
         sec_excerpt_id: str | None = None
 
@@ -244,6 +248,7 @@ def validate_and_hydrate_essay(
         genre_profile=ir.metadata.genre_profile,
         depth=depth,
         provider=provider,
+        language=language,
         markdown=markdown,
         sections=sections,
         citations=all_citations,

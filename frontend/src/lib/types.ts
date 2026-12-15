@@ -17,6 +17,8 @@ export interface HealthInfo {
   version: string;
   deployment_mode: string;
   ai_mode: string;
+  default_language?: "en" | "zh";
+  supported_languages?: string[];
   active_llm_provider: string;
   mir_runner?: string;
   vocal_critic_backend?: string;
@@ -50,6 +52,7 @@ export interface ProjectRecord {
   audio_filename: string | null;
   genre_profile: string;
   ai_mode: string;
+  language?: "en" | "zh";
   status: string;
   current_stage: string | null;
   progress: number;
@@ -209,6 +212,7 @@ export interface StoryboardDraft {
     resolution: "3840x2160" | "1920x1080";
     fps: 30 | 60;
     theme: "warm_studio" | "midnight_studio" | "concert_ivory";
+    language?: "en" | "zh";
     default_notation_mode: NotationFormat;
     show_progression_strip: boolean;
     show_roman_numerals: boolean;
@@ -329,6 +333,7 @@ export interface HydratedEssay {
   genre_profile: string;
   depth: string;
   provider: string;
+  language?: "en" | "zh";
   markdown: string;
   sections: EssaySection[];
   citations: CitationRef[];

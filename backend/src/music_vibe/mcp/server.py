@@ -46,13 +46,14 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_essay_rubric",
-        "description": "Fetch the Pop/Jazz/Vocal essay rubric, [[m.X]] citation rules, and verified fact-pack for a project.",
+        "description": "Fetch the Pop/Jazz/Vocal essay rubric, [[m.X]] citation rules, and verified fact-pack for a project (supports en and zh).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
                 "depth": {"type": "string", "enum": ["accessible", "intermediate", "advanced"]},
                 "custom_focus": {"type": "string"},
+                "language": {"type": "string", "enum": ["en", "zh"]},
             },
             "required": ["project_id"],
         },
@@ -66,6 +67,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "markdown": {"type": "string"},
                 "depth": {"type": "string"},
+                "language": {"type": "string", "enum": ["en", "zh"]},
             },
             "required": ["project_id", "markdown"],
         },
@@ -93,6 +95,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "question": {"type": "string"},
                 "explanation": {"type": "string"},
                 "alternative_chord": {"type": "string"},
+                "language": {"type": "string", "enum": ["en", "zh"]},
             },
             "required": ["project_id", "anchor_measure", "question", "explanation", "alternative_chord"],
         },
@@ -130,8 +133,12 @@ class MusicVibeMCPServer:
             profile = default_profile_registry.get(ir.metadata.genre_profile)
             depth = str(arguments.get("depth") or "intermediate")
             custom_focus = arguments.get("custom_focus")
+            proj = self.db.get_project(project_id)
+            language = str(arguments.get("language") or (proj.language if proj else "en"))
             return {
-                "rubric": build_essay_rubric(ir, profile, depth=depth, custom_focus=custom_focus),
+                "rubric": build_essay_rubric(
+                    ir, profile, depth=depth, custom_focus=custom_focus, language=language
+                ),
                 "fact_pack": build_verified_fact_pack(ir, profile),
             }
 
@@ -139,14 +146,23 @@ class MusicVibeMCPServer:
             project_id = str(arguments["project_id"])
             markdown = str(arguments["markdown"])
             depth = str(arguments.get("depth") or "intermediate")
+            proj = self.db.get_project(project_id)
+            inferred_zh = any("\u4e00" <= ch <= "\u9fff" for ch in markdown[:400])
+            language = str(arguments.get("language") or ("zh" if inferred_zh else (proj.language if proj else "en")))
             ws = self._workspace(project_id)
-            ws.save_essay(markdown, depth=depth, provider="antigravity_plugin")
+            ws.save_essay(markdown, depth=depth, provider="antigravity_plugin", language=language)
             self.db.update_project(project_id, completed_stages=ws.detected_cached_stages())
             ir = ws.load_analysis()
             validation = None
             if ir is not None:
                 hydrated = validate_and_hydrate_essay(
-                    markdown, ir, project_id=project_id, depth=depth, provider="antigravity_plugin", max_excerpts=0
+                    markdown,
+                    ir,
+                    project_id=project_id,
+                    depth=depth,
+                    provider="antigravity_plugin",
+                    language=language,
+                    max_excerpts=0,
                 )
                 validation = hydrated.validation.model_dump()
             return {"saved": True, "project_id": project_id, "length": len(markdown), "validation": validation}
@@ -175,6 +191,9 @@ class MusicVibeMCPServer:
             question = str(arguments["question"])
             explanation = str(arguments["explanation"])
             alt_symbol = str(arguments["alternative_chord"])
+            proj = self.db.get_project(project_id)
+            lang = str(arguments.get("language") or (proj.language if proj else "en"))
+            is_zh = lang.lower().startswith("zh") or any("\u4e00" <= ch <= "\u9fff" for ch in question + explanation)
             ws = self._workspace(project_id)
             ir = ws.load_analysis()
             draft = ws.load_storyboard()
@@ -191,12 +210,12 @@ class MusicVibeMCPServer:
                 question=question,
                 explanation=explanation,
                 original=QAComparisonOption(
-                    label=f"Original (A): {orig_symbol}",
+                    label=f"{'原版 (A)' if is_zh else 'Original (A)'}: {orig_symbol}",
                     chord_symbol=orig_symbol,
                     pitch_classes=chord.pitch_classes if chord and chord.pitch_classes else orig_pcs,
                 ),
                 alternative=QAComparisonOption(
-                    label=f"Alternative (B): {alt_symbol}",
+                    label=f"{'对比方案 (B)' if is_zh else 'Alternative (B)'}: {alt_symbol}",
                     chord_symbol=alt_symbol,
                     pitch_classes=alt_pcs,
                 ),

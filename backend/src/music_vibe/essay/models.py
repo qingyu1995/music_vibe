@@ -54,6 +54,7 @@ class HydratedEssay(BaseModel):
     genre_profile: str
     depth: str = "intermediate"
     provider: str = "antigravity"
+    language: str = "en"
     markdown: str
     sections: list[EssaySection] = Field(default_factory=list)
     citations: list[CitationRef] = Field(default_factory=list)

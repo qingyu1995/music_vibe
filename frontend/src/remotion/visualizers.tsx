@@ -156,7 +156,8 @@ const MelodyContourVisualizer: React.FC<{
   musicSec: number;
   tonicPc: number;
   theme: VideoThemePalette;
-}> = ({ notes, musicSec, tonicPc, theme }) => {
+  isZh: boolean;
+}> = ({ notes, musicSec, tonicPc, theme, isZh }) => {
   const windowBefore = 2.6;
   const windowAfter = 3.4;
   const w = 560;
@@ -185,7 +186,7 @@ const MelodyContourVisualizer: React.FC<{
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontSize: 15, fontWeight: 700, color: theme.ink }}>
-          Melody Pitch Contour
+          {isZh ? "旋律音高走向" : "Melody Pitch Contour"}
         </span>
         <span
           style={{
@@ -199,8 +200,10 @@ const MelodyContourVisualizer: React.FC<{
           }}
         >
           {activeNote
-            ? `${activeNote.pitch_name} · Deg ${activeNote.jianpu?.accidental ?? ""}${activeNote.jianpu?.degree ?? "—"}`
-            : "Resting"}
+            ? `${activeNote.pitch_name} · ${isZh ? "简谱" : "Deg"} ${activeNote.jianpu?.accidental ?? ""}${activeNote.jianpu?.degree ?? "—"}`
+            : isZh
+              ? "休止"
+              : "Resting"}
         </span>
       </div>
 
@@ -235,7 +238,7 @@ const MelodyContourVisualizer: React.FC<{
                 fontFamily="monospace"
                 fill={theme.inkMuted}
               >
-                {m % 12 === tonicPc ? "1 (Tonic)" : "5"}
+                {m % 12 === tonicPc ? (isZh ? "1 (主音)" : "1 (Tonic)") : "5"}
               </text>
             </g>
           ))}
@@ -301,7 +304,8 @@ const MelodyContourVisualizer: React.FC<{
 const ChordVoicingVisualizer: React.FC<{
   chord: ChordEvent | null;
   theme: VideoThemePalette;
-}> = ({ chord, theme }) => {
+  isZh: boolean;
+}> = ({ chord, theme, isZh }) => {
   const pcs = chord?.pitch_classes ?? [];
   const activeSet = new Set(pcs.map(normalizePc).filter((n) => n >= 0));
   const rootPc = chord ? normalizePc(chord.root) : -1;
@@ -332,7 +336,7 @@ const ChordVoicingVisualizer: React.FC<{
           )}
         </div>
         <span style={{ fontSize: 13, color: theme.inkMuted }}>
-          {chord?.recommended_scale ?? chord?.function ?? "Harmonic Voicing"}
+          {chord?.recommended_scale ?? chord?.function ?? (isZh ? "和弦声部构成" : "Harmonic Voicing")}
         </span>
       </div>
 
@@ -422,7 +426,8 @@ const RhythmTempoVisualizer: React.FC<{
   feelType: string;
   musicSec: number;
   theme: VideoThemePalette;
-}> = ({ bpm, timeSignature, swingRatio, feelType, musicSec, theme }) => {
+  isZh: boolean;
+}> = ({ bpm, timeSignature, swingRatio, feelType, musicSec, theme, isZh }) => {
   const beatsPerBar = Math.max(2, parseInt(timeSignature.split("/")[0] || "4", 10) || 4);
   const beatDur = 60 / Math.max(40, bpm);
   const totalBeats = musicSec / beatDur;
@@ -493,7 +498,7 @@ const RhythmTempoVisualizer: React.FC<{
       <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
           <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: 1.2, color: theme.inkMuted }}>
-            Tempo &amp; Meter
+            {isZh ? "速度与拍号" : "Tempo & Meter"}
           </div>
           <div style={{ fontSize: 32, fontWeight: 700, fontFamily: "monospace", color: theme.ink }}>
             {Math.round(bpm)} BPM · {timeSignature}
@@ -501,7 +506,9 @@ const RhythmTempoVisualizer: React.FC<{
         </div>
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>
-            <span style={{ color: theme.inkMuted }}>Groove Feel ({feelType})</span>
+            <span style={{ color: theme.inkMuted }}>
+              {isZh ? `律动类型 (${feelType})` : `Groove Feel (${feelType})`}
+            </span>
             <span style={{ fontFamily: "monospace", fontWeight: 700, color: theme.accent }}>
               {swingPct}% / {100 - swingPct}%
             </span>
@@ -534,7 +541,8 @@ const VocalPerformanceVisualizer: React.FC<{
   ir: MusicalIR;
   musicSec: number;
   theme: VideoThemePalette;
-}> = ({ ir, musicSec, theme }) => {
+  isZh: boolean;
+}> = ({ ir, musicSec, theme, isZh }) => {
   const va = ir.vocal_analysis;
   const activeEvent = va.events.find(
     (e) => musicSec >= e.time_range[0] && musicSec <= e.time_range[1]
@@ -559,7 +567,7 @@ const VocalPerformanceVisualizer: React.FC<{
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontSize: 16, fontWeight: 700, color: theme.ink }}>
-          Vocal Performance HUD
+          {isZh ? "人声演唱监测面板" : "Vocal Performance HUD"}
         </span>
         <span
           style={{
@@ -571,7 +579,9 @@ const VocalPerformanceVisualizer: React.FC<{
             color: activeEvent ? theme.accent : theme.sage,
           }}
         >
-          {activeEvent ? activeEvent.technique.replaceAll("_", " ") : va.range?.tessitura ?? "Lead Vocal"}
+          {activeEvent
+            ? activeEvent.technique.replaceAll("_", " ")
+            : va.range?.tessitura ?? (isZh ? "主唱人声" : "Lead Vocal")}
         </span>
       </div>
 
@@ -614,7 +624,7 @@ const VocalPerformanceVisualizer: React.FC<{
             border: `1px solid ${theme.border}`,
           }}
         >
-          <div style={{ fontSize: 11, color: theme.inkMuted }}>Intonation</div>
+          <div style={{ fontSize: 11, color: theme.inkMuted }}>{isZh ? "音准" : "Intonation"}</div>
           <div style={{ fontSize: 20, fontWeight: 700, fontFamily: "monospace", color: theme.sage }}>
             {pitchPct}%
           </div>
@@ -627,7 +637,7 @@ const VocalPerformanceVisualizer: React.FC<{
             border: `1px solid ${theme.border}`,
           }}
         >
-          <div style={{ fontSize: 11, color: theme.inkMuted }}>Vibrato</div>
+          <div style={{ fontSize: 11, color: theme.inkMuted }}>{isZh ? "颤音" : "Vibrato"}</div>
           <div style={{ fontSize: 20, fontWeight: 700, fontFamily: "monospace", color: theme.ink }}>
             {vibratoHz.toFixed(1)} Hz
           </div>
@@ -640,7 +650,7 @@ const VocalPerformanceVisualizer: React.FC<{
             border: `1px solid ${theme.border}`,
           }}
         >
-          <div style={{ fontSize: 11, color: theme.inkMuted }}>Dynamics</div>
+          <div style={{ fontSize: 11, color: theme.inkMuted }}>{isZh ? "动态" : "Dynamics"}</div>
           <div style={{ fontSize: 20, fontWeight: 700, fontFamily: "monospace", color: theme.brass }}>
             {dynDb.toFixed(1)} dB
           </div>
@@ -656,7 +666,8 @@ const InstrumentSpotlightVisualizer: React.FC<{
   musicSec: number;
   activeChord: ChordEvent | null;
   theme: VideoThemePalette;
-}> = ({ ir, musicSec, activeChord, theme }) => {
+  isZh: boolean;
+}> = ({ ir, musicSec, activeChord, theme, isZh }) => {
   const beatDur = 60 / Math.max(50, ir.metadata.bpm_global);
   const beatPulse = Math.pow(1 - ((musicSec / beatDur) % 1), 2.2);
   const leadNotes = ir.tracks[0]?.notes ?? [];
@@ -664,27 +675,45 @@ const InstrumentSpotlightVisualizer: React.FC<{
 
   const stems = [
     {
-      label: ir.vocal_analysis.present ? "Lead Vocal" : "Lead Melody",
+      label: ir.vocal_analysis.present
+        ? isZh
+          ? "主唱人声"
+          : "Lead Vocal"
+        : isZh
+          ? "主旋律"
+          : "Lead Melody",
       level: soundingLead ? 0.88 : 0.24 + beatPulse * 0.14,
       color: theme.accent,
-      detail: soundingLead ? soundingLead.pitch_name : "Phrase breath",
+      detail: soundingLead ? soundingLead.pitch_name : isZh ? "乐句换气" : "Phrase breath",
     },
     {
-      label: ir.metadata.has_guitar ? "Guitar / TAB" : "Keys / Comping",
+      label: ir.metadata.has_guitar
+        ? isZh
+          ? "吉他 / 六线谱"
+          : "Guitar / TAB"
+        : isZh
+          ? "键盘 / 伴奏"
+          : "Keys / Comping",
       level: activeChord ? 0.55 + beatPulse * 0.35 : 0.3,
       color: theme.sage,
       detail: soundingLead?.guitar_tab
-        ? `Str ${soundingLead.guitar_tab.string} · Fret ${soundingLead.guitar_tab.fret}`
-        : activeChord?.symbol ?? "Comping",
+        ? isZh
+          ? `${soundingLead.guitar_tab.string} 弦 · ${soundingLead.guitar_tab.fret} 品`
+          : `Str ${soundingLead.guitar_tab.string} · Fret ${soundingLead.guitar_tab.fret}`
+        : activeChord?.symbol ?? (isZh ? "伴奏织体" : "Comping"),
     },
     {
-      label: "Bass Foundation",
+      label: isZh ? "贝斯低音基石" : "Bass Foundation",
       level: 0.45 + beatPulse * 0.45,
       color: theme.brass,
-      detail: activeChord ? `Root ${activeChord.root}` : "Groove anchor",
+      detail: activeChord
+        ? `${isZh ? "根音" : "Root"} ${activeChord.root}`
+        : isZh
+          ? "律动锚点"
+          : "Groove anchor",
     },
     {
-      label: "Rhythm / Drums",
+      label: isZh ? "鼓组 / 节奏" : "Rhythm / Drums",
       level: 0.35 + beatPulse * 0.6,
       color: theme.ink,
       detail: `${Math.round(ir.metadata.bpm_global)} BPM · ${ir.metadata.feel.type}`,
@@ -694,7 +723,7 @@ const InstrumentSpotlightVisualizer: React.FC<{
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ fontSize: 16, fontWeight: 700, color: theme.ink }}>
-        Instrument Spotlight &amp; Stem Activity
+        {isZh ? "乐器聚焦与分轨能量" : "Instrument Spotlight & Stem Activity"}
       </div>
       {stems.map((s) => (
         <div key={s.label} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
@@ -732,14 +761,16 @@ export const DynamicFocusPanel: React.FC<{
   musicSec: number;
   activeChord: ChordEvent | null;
   theme: VideoThemePalette;
-}> = ({ mode, ir, musicSec, activeChord, theme }) => {
+  language?: "en" | "zh";
+}> = ({ mode, ir, musicSec, activeChord, theme, language = "en" }) => {
+  const isZh = language === "zh";
   const tonicPc = normalizePc(ir.metadata.global_key.tonic);
   const leadTrack =
     ir.tracks.find((t) => t.role === "lead_vocal" || t.role === "lead_melody") ?? ir.tracks[0];
   const notes = leadTrack?.notes ?? [];
 
   if (mode === "chord_voicing") {
-    return <ChordVoicingVisualizer chord={activeChord} theme={theme} />;
+    return <ChordVoicingVisualizer chord={activeChord} theme={theme} isZh={isZh} />;
   }
   if (mode === "rhythm_tempo") {
     return (
@@ -750,11 +781,12 @@ export const DynamicFocusPanel: React.FC<{
         feelType={ir.metadata.feel.type}
         musicSec={musicSec}
         theme={theme}
+        isZh={isZh}
       />
     );
   }
   if (mode === "vocal_performance" && ir.vocal_analysis.present) {
-    return <VocalPerformanceVisualizer ir={ir} musicSec={musicSec} theme={theme} />;
+    return <VocalPerformanceVisualizer ir={ir} musicSec={musicSec} theme={theme} isZh={isZh} />;
   }
   if (mode === "instrument_spotlight") {
     return (
@@ -763,6 +795,7 @@ export const DynamicFocusPanel: React.FC<{
         musicSec={musicSec}
         activeChord={activeChord}
         theme={theme}
+        isZh={isZh}
       />
     );
   }
@@ -772,6 +805,7 @@ export const DynamicFocusPanel: React.FC<{
       musicSec={musicSec}
       tonicPc={tonicPc >= 0 ? tonicPc : 0}
       theme={theme}
+      isZh={isZh}
     />
   );
 };

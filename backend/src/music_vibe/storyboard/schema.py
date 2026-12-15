@@ -15,6 +15,7 @@ class VideoConfig(BaseModel):
     resolution: Literal["3840x2160", "1920x1080"] = "3840x2160"
     fps: Literal[30, 60] = 30
     theme: Literal["warm_studio", "midnight_studio", "concert_ivory"] = "warm_studio"
+    language: Literal["en", "zh"] = "en"
     default_notation_mode: NotationFormat = "dual_western_jianpu"
     show_progression_strip: bool = True
     show_roman_numerals: bool = True

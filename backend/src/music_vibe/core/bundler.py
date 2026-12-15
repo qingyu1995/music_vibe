@@ -27,6 +27,7 @@ class BundleManifest(BaseModel):
     audio_filename: str | None = None
     genre_profile: str = "modern_pop"
     ai_mode: str = "antigravity"
+    language: str = "en"
     include_audio: bool = True
     completed_stages: list[str] = Field(default_factory=list)
     file_checksums: dict[str, str] = Field(default_factory=dict)
@@ -66,6 +67,7 @@ def export_bundle_bytes(
             audio_filename=project.audio_filename if include_audio else None,
             genre_profile=project.genre_profile,
             ai_mode=project.ai_mode,
+            language=project.language,
             include_audio=include_audio,
             completed_stages=workspace.detected_cached_stages(),
             file_checksums=checksums,
