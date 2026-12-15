@@ -51,11 +51,48 @@ class CalloutItem(BaseModel):
     highlight_measures: list[int] = Field(default_factory=list)
 
 
+VoicingStyle = Literal["default", "close", "open_spread", "shell", "quartal", "power", "arpeggio"]
+BassPattern = Literal[
+    "default",
+    "whole_note",
+    "half_note",
+    "walking",
+    "octave_pulse",
+    "pedal",
+    "syncopated",
+    "none",
+]
+RhythmStyle = Literal[
+    "default",
+    "sustained_pad",
+    "pop_syncopated",
+    "jazz_swing",
+    "arpeggio_8th",
+    "bossa",
+    "staccato_chop",
+]
+ArrangementMode = Literal[
+    "default",
+    "full",
+    "no_melody",
+    "bass_and_melody",
+    "chords_only",
+    "octave_up",
+    "octave_down",
+]
+WhatIfType = Literal["chord_swap", "voicing", "bass_line", "rhythm", "re_orchestration"]
+
+
 class QAComparisonOption(BaseModel):
     label: str  # e.g. "Original (A): B7(#11)"
     chord_symbol: str
     pitch_classes: list[str] = Field(default_factory=list)
     audio_clip_path: str | None = None
+    voicing_style: VoicingStyle = "default"
+    bass_pattern: BassPattern = "default"
+    rhythm_style: RhythmStyle = "default"
+    arrangement_mode: ArrangementMode = "default"
+    pedal_bass: str | None = None
 
 
 class QAComparisonSegment(BaseModel):
@@ -64,6 +101,7 @@ class QAComparisonSegment(BaseModel):
     id: str
     anchor_measure: int
     trigger_sec: float
+    what_if_type: WhatIfType = "chord_swap"
     question: str
     explanation: str
     original: QAComparisonOption

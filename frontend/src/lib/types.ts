@@ -275,24 +275,27 @@ export interface CalloutItem {
   highlight_measures: number[];
 }
 
+export interface QAComparisonOption {
+  label: string;
+  chord_symbol: string;
+  pitch_classes: string[];
+  audio_clip_path?: string | null;
+  voicing_style?: "default" | "close" | "open_spread" | "shell" | "quartal" | "power" | "arpeggio";
+  bass_pattern?: "default" | "whole_note" | "half_note" | "walking" | "octave_pulse" | "pedal" | "syncopated" | "none";
+  rhythm_style?: "default" | "sustained_pad" | "pop_syncopated" | "jazz_swing" | "arpeggio_8th" | "bossa" | "staccato_chop";
+  arrangement_mode?: "default" | "full" | "no_melody" | "bass_and_melody" | "chords_only" | "octave_up" | "octave_down";
+  pedal_bass?: string | null;
+}
+
 export interface QAComparisonSegment {
   id: string;
   anchor_measure: number;
   trigger_sec: number;
+  what_if_type?: "chord_swap" | "voicing" | "bass_line" | "rhythm" | "re_orchestration";
   question: string;
   explanation: string;
-  original: {
-    label: string;
-    chord_symbol: string;
-    pitch_classes: string[];
-    audio_clip_path?: string | null;
-  };
-  alternative: {
-    label: string;
-    chord_symbol: string;
-    pitch_classes: string[];
-    audio_clip_path?: string | null;
-  };
+  original: QAComparisonOption;
+  alternative: QAComparisonOption;
   duration_sec: number;
 }
 

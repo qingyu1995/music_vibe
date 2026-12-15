@@ -483,18 +483,30 @@ POST   /api/projects/{id}/analyze             # Trigger or resume pipeline from 
 GET    /api/projects/{id}/events              # SSE stream of pipeline & 4K render progress
 
 # Analysis, Overrides & Sheet Music
-GET    /api/projects/{id}/analysis            # Fetch Canonical IR (theory + progressions + vocal_analysis)
-PATCH  /api/projects/{id}/overrides           # Save user fixes (key/chords/progressions/sections) & re-derive
+GET    /api/projects/{id}/analysis            # Fetch Canonical IR (theory + progressions + motifs + arrangement + vocal_analysis)
+PATCH  /api/projects/{id}/overrides           # Save user fixes (key/bpm/meter/pickup/downbeat/key_regions/chords+splits/sections; ?merge=true) & re-derive
 GET    /api/projects/{id}/sheet-music         # Fetch Western SVG, Jianpu SVG, Guitar TAB SVG, MusicXML, or PDF
 
 # Essay & Video Draft Studio
-GET    /api/projects/{id}/essay               # Fetch theory & vocal analysis essay
-POST   /api/projects/{id}/essay/regenerate    # Regenerate essay (Antigravity MCP / Gemini / Claude)
+GET    /api/projects/{id}/essay               # Fetch theory & vocal or composition & arrangement essay
+POST   /api/projects/{id}/essay/regenerate    # Regenerate essay (style: listening | composition_arrangement)
 GET    /api/projects/{id}/video/draft         # Fetch visual storyboard data for Timeline UI
 PUT    /api/projects/{id}/video/draft         # Save Timeline UI edits (scenes, visualizers, callouts)
-POST   /api/projects/{id}/video/draft/qa      # Ask a "what-if" question -> generate A/B audio + comparison insert
+POST   /api/projects/{id}/video/draft/qa      # Ask a "what-if" question (chord_swap | voicing | bass_line | rhythm | re_orchestration) -> A/B audio + insert
 POST   /api/projects/{id}/video/render        # Approve draft & render MP4 (default 4K UHD; optional 1080p)
 GET    /api/projects/{id}/video/download      # Stream / download rendered MP4
+
+# Local MCP Server (`music-vibe-mcp` — 10 tools for Antigravity Plugin)
+list_projects                                 # List local projects & cached stages
+get_analysis_ir                               # Fetch full Canonical IR (analysis.json)
+get_essay_rubric                              # Fetch listening or composition_arrangement rubric + verified fact pack (en/zh)
+save_essay                                    # Validate [[m.X]] citations and persist grounded essay
+save_storyboard                               # Validate readability budget and persist 4K StoryboardDraft
+add_qa_comparison                             # Synthesize A/B audio for chord_swap, voicing, bass_line, rhythm, or re_orchestration what-ifs
+query_notes                                   # Query bar-range notes, overlapping beat-level chords & NCT classifications
+get_arrangement_section                       # Inspect per-section layers, entries/dropouts, density, texture, roles, motifs & available stems
+export_audio_excerpt                          # Slice mix or stem WAV excerpt (or synthesize symbolic IR) + RMS/peak/centroid diagnostics
+apply_overrides                               # Apply/merge non-destructive fact overrides and immediately re-run theory passes
 ```
 
 ---

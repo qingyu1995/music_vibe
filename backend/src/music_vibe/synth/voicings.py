@@ -179,3 +179,90 @@ def describe_harmonic_contrast(
     if not parts:
         return f"Compare {orig_symbol} against {alt_symbol} to hear the difference in tension and voice-leading."
     return "Key harmonic contrast: " + "; ".join(parts) + "."
+
+
+def build_styled_voicing(
+    symbol: str,
+    voicing_style: str = "default",
+    *,
+    pedal_bass: str | None = None,
+) -> tuple[str, list[str], int, list[int]]:
+    """Build `(root, pitch_classes, bass_midi, upper_midis)` for a chord under a voicing style.
+
+    Supported styles: `default`, `close`, `open_spread`, `shell`, `quartal`, `power`, `arpeggio`.
+    """
+    root, pcs, base_voicing = parse_chord_symbol(symbol)
+    bass_midi = base_voicing[0] if base_voicing else 48
+    upper = list(base_voicing[1:]) if len(base_voicing) > 1 else [60, 64, 67]
+
+    if pedal_bass:
+        ped_pc = TONIC_TO_PC.get(_normalize_note(pedal_bass), 0)
+        bass_midi = 48 + ped_pc
+        if bass_midi > 55:
+            bass_midi -= 12
+
+    style = (voicing_style or "default").strip().lower()
+    if style in {"default", "close"}:
+        return root, pcs, bass_midi, upper
+
+    root_pc = TONIC_TO_PC.get(root, 0)
+    upper_pcs = [(m - root_pc) % 12 for m in upper]
+
+    if style == "open_spread":
+        # Drop-2 / wide orchestral spacing across ~1.5 octaves
+        if len(upper) >= 4:
+            # Drop the 2nd highest note down an octave, lift top note if tight
+            spread = sorted([upper[0], upper[2] - 12, upper[1], upper[3] + (12 if upper[3] - upper[0] < 10 else 0)])
+            spread = [m + 12 if m < 52 else m for m in spread]
+            return root, pcs, bass_midi, sorted(set(spread))
+        if len(upper) == 3:
+            # Open triad: root, fifth, tenth (3rd up an octave)
+            return root, pcs, bass_midi, sorted({upper[0], upper[2], upper[1] + 12})
+        return root, pcs, bass_midi, upper
+
+    if style == "shell":
+        # Jazz guide-tone shell: 3rd + 7th (+ 9th/6th color if present), omitting doubled root/5th
+        shell_tones = [m for m, iv in zip(upper, upper_pcs, strict=False) if iv in {3, 4, 9, 10, 11, 2}]
+        if len(shell_tones) < 2:
+            shell_tones = upper[1:] if len(upper) > 1 else upper
+        return root, pcs, bass_midi, sorted(set(shell_tones))
+
+    if style == "quartal":
+        # Stacked perfect 4ths (McCoy Tyner / Neo-Soul modal color) anchored on chord's 3rd or root
+        anchor = next((m for m, iv in zip(upper, upper_pcs, strict=False) if iv in {3, 4}), upper[0])
+        while anchor > 64:
+            anchor -= 12
+        quartal = [anchor, anchor + 5, anchor + 10, anchor + 15]
+        return root, pcs, bass_midi, quartal
+
+    if style == "power":
+        # Open fifths / anthem power chord (root + 5th + octave)
+        base = 55 + root_pc if root_pc <= 5 else 48 + root_pc
+        return root, pcs, bass_midi, [base, base + 7, base + 12]
+
+    if style == "arpeggio":
+        # Full ordered chord tones with octave top for flowing arpeggiation
+        arp = sorted(set(upper))
+        if arp and arp[-1] - arp[0] < 12:
+            arp.append(arp[0] + 12)
+        return root, pcs, bass_midi, arp
+
+    return root, pcs, bass_midi, upper
+
+
+def build_walking_bass_line(start_bass: int, target_bass: int, beats: int = 4) -> list[int]:
+    """Generate a musically smooth walking-bass MIDI line from `start_bass` to `target_bass`."""
+    if beats <= 1:
+        return [start_bass]
+    fifth = start_bass + 7 if start_bass + 7 <= 57 else start_bass - 5
+    third = start_bass + 4 if start_bass + 4 <= 56 else start_bass + 3
+    # Half-step chromatic approach into target_bass on the final beat
+    approach = target_bass - 1 if target_bass >= start_bass else target_bass + 1
+    if approach < 36:
+        approach = target_bass + 1
+    if beats == 2:
+        return [start_bass, approach]
+    if beats == 3:
+        return [start_bass, fifth, approach]
+    return [start_bass, third, fifth, approach]
+
