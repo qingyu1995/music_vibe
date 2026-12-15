@@ -221,6 +221,11 @@ def analyze(
             click.echo("Key Regions:  " + " | ".join(f"m.{r.start_measure}-{r.end_measure} {r.label}" for r in ir.key_regions))
         preview = " -> ".join(f"{c.symbol}({c.roman_numeral})" for c in changes[:12])
         click.echo(f"Harmony ({len(changes)}): {preview}" + (" ..." if len(changes) > 12 else ""))
+        if ir.arrangement.source != "none":
+            arc = " -> ".join(f"{s.section_label}({s.texture}:{s.density_score:.2f})" for s in ir.arrangement.sections)
+            click.echo(f"Arrangement:  [{ir.arrangement.source}] roles={', '.join(ir.arrangement.detected_roles)}")
+            if arc:
+                click.echo(f"Energy Arc:   {arc}")
         click.echo(f"Findings:     {len(ir.theory_findings)}")
 
     if output_dir is not None:

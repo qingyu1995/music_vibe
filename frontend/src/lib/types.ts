@@ -152,6 +152,43 @@ export interface VocalAnalysis {
   }>;
 }
 
+export interface InstrumentLayerSummary {
+  role: string;
+  instrument: string;
+  source?: "symbolic" | "audio_stem" | "hybrid";
+  active: boolean;
+  activity_ratio: number;
+  energy_db?: number | null;
+  note_density_per_bar?: number | null;
+  onset_density_per_bar?: number | null;
+  polyphony_avg?: number | null;
+  register_low?: string | null;
+  register_high?: string | null;
+  spectral_centroid_hz?: number | null;
+  pattern_role?: string;
+}
+
+export interface SectionArrangement {
+  section_id: string;
+  section_label: string;
+  measure_range: [number, number];
+  time_range: [number, number];
+  active_layers: string[];
+  entered_layers: string[];
+  exited_layers: string[];
+  density_score: number;
+  texture: "sparse" | "medium" | "dense" | "breakdown" | "climax";
+  layers: InstrumentLayerSummary[];
+}
+
+export interface ArrangementAnalysis {
+  source: "none" | "audio_stems" | "symbolic_tracks" | "hybrid";
+  detected_roles: string[];
+  layers_overall: InstrumentLayerSummary[];
+  sections: SectionArrangement[];
+  energy_arc: number[];
+}
+
 export interface MusicalIR {
   schema_version: string;
   metadata: {
@@ -177,6 +214,7 @@ export interface MusicalIR {
   harmony: ChordEvent[];
   tracks: Array<{ id: string; role: string; instrument: string; notes: NoteEvent[] }>;
   vocal_analysis: VocalAnalysis;
+  arrangement?: ArrangementAnalysis;
   theory_findings: Array<{
     id: string;
     category: string;

@@ -29,6 +29,7 @@ JAZZ_PROFILE = GenreProfile(
         "jazz_harmony",
         "progression_pattern",
         "melodic_contour",
+        "arrangement",
         "vocal_performance",
     ),
     default_visual_focus="chord_voicing",

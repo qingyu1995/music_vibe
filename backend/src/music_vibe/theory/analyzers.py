@@ -929,3 +929,202 @@ class NeoSoulVoicingPass:
                 break
 
         return PassResult(pass_id=self.id, findings_added=added)
+
+
+class ArrangementPass:
+    """Analyzes per-section instrumentation, entries/dropouts, energy arc, and register spacing."""
+
+    id = "arrangement"
+    depends_on: tuple[str, ...] = ("key_mode",)
+
+    def should_run(self, ir: MusicalIR, profile: GenreProfile) -> bool:
+        return bool(ir.arrangement.sections) or (
+            any(len(t.notes) > 0 for t in ir.tracks) and bool(ir.sections or ir.timeline.measures)
+        )
+
+    def run(self, ir: MusicalIR, profile: GenreProfile) -> PassResult:
+        if not ir.arrangement.sections and any(len(t.notes) > 0 for t in ir.tracks):
+            from music_vibe.mir.arrangement import extract_arrangement_from_tracks
+
+            ir.arrangement = extract_arrangement_from_tracks(
+                ir.tracks, ir.sections, ir.timeline.measures
+            )
+
+        arr = ir.arrangement
+        if not arr.sections:
+            return PassResult(pass_id=self.id, skipped=True, reason="No arrangement sections")
+
+        existing_ids = {f.id for f in ir.theory_findings}
+        added = 0
+
+        def add_finding(finding: TheoryFinding) -> None:
+            nonlocal added
+            if finding.id not in existing_ids:
+                ir.theory_findings.append(finding)
+                existing_ids.add(finding.id)
+                added += 1
+
+        # 1) Section entries, breakdowns, and climax
+        for idx, sec in enumerate(arr.sections):
+            prev = arr.sections[idx - 1] if idx > 0 else None
+
+            if sec.entered_layers:
+                joined = ", ".join(sec.entered_layers)
+                delta = round(sec.density_score - (prev.density_score if prev else 0.0), 2)
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_entry_{sec.section_id}",
+                        category="arrangement",
+                        type="instrument_entry",
+                        importance=0.84 if len(sec.entered_layers) >= 2 else 0.76,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} builds texture as {joined} "
+                            f"{'enter' if len(sec.entered_layers) > 1 else 'enters'} "
+                            f"(active: {', '.join(sec.active_layers)}; density {sec.density_score:.2f}"
+                            + (f", {delta:+.2f}" if prev else "")
+                            + ")."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "entered_layers": sec.entered_layers,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                            "texture": sec.texture,
+                        },
+                    )
+                )
+
+            if sec.texture == "breakdown" or len(sec.exited_layers) >= 2:
+                dropped = ", ".join(sec.exited_layers) if sec.exited_layers else "multiple layers"
+                remaining = ", ".join(sec.active_layers) if sec.active_layers else "minimal backing"
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_breakdown_{sec.section_id}",
+                        category="arrangement",
+                        type="texture_breakdown",
+                        importance=0.86,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} creates dynamic contrast by pulling out {dropped}, "
+                            f"leaving {remaining} (density {sec.density_score:.2f})."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "exited_layers": sec.exited_layers,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                        },
+                    )
+                )
+
+            if sec.texture == "climax":
+                add_finding(
+                    TheoryFinding(
+                        id=f"find_arr_climax_{sec.section_id}",
+                        category="arrangement",
+                        type="arrangement_climax",
+                        importance=0.88,
+                        measure_range=sec.measure_range,
+                        time_range=sec.time_range,
+                        recommended_visual_focus="instrument_spotlight",
+                        summary=(
+                            f"{sec.section_label} reaches the arrangement peak (density {sec.density_score:.2f}) "
+                            f"with full instrumentation: {', '.join(sec.active_layers)}."
+                        ),
+                        evidence={
+                            "section_label": sec.section_label,
+                            "active_layers": sec.active_layers,
+                            "density_score": sec.density_score,
+                            "energy_arc": arr.energy_arc,
+                        },
+                    )
+                )
+
+        # 2) Accompaniment pattern-role shift across sections (e.g. pad_sustained -> block_comping)
+        comp_roles = {"piano", "guitar", "harmony", "other", "bass"}
+        role_history: dict[str, tuple[str, str]] = {}  # role -> (section_label, pattern_role)
+        for sec in arr.sections:
+            for ly in sec.layers:
+                if not ly.active or ly.role not in comp_roles or not ly.pattern_role:
+                    continue
+                prev_pat = role_history.get(ly.role)
+                if prev_pat and prev_pat[1] != ly.pattern_role:
+                    add_finding(
+                        TheoryFinding(
+                            id=f"find_arr_pattern_{ly.role}_{sec.section_id}",
+                            category="arrangement",
+                            type="comping_pattern_shift",
+                            importance=0.74,
+                            measure_range=sec.measure_range,
+                            time_range=sec.time_range,
+                            recommended_visual_focus="instrument_spotlight",
+                            summary=(
+                                f"{ly.instrument.replace('_', ' ').title()} shifts accompaniment texture from "
+                                f"{prev_pat[1].replace('_', ' ')} ({prev_pat[0]}) to "
+                                f"{ly.pattern_role.replace('_', ' ')} in {sec.section_label}."
+                            ),
+                            evidence={
+                                "role": ly.role,
+                                "instrument": ly.instrument,
+                                "from_pattern": prev_pat[1],
+                                "to_pattern": ly.pattern_role,
+                                "from_section": prev_pat[0],
+                                "to_section": sec.section_label,
+                            },
+                        )
+                    )
+                    role_history[ly.role] = (sec.section_label, ly.pattern_role)
+                    break
+                role_history[ly.role] = (sec.section_label, ly.pattern_role)
+
+        # 3) Register stratification overview when >= 2 pitched layers have pitch ranges or centroids
+        pitched_overall = [
+            ly
+            for ly in arr.layers_overall
+            if ly.active and ly.role != "drums" and (ly.register_low or ly.spectral_centroid_hz)
+        ]
+        if len(pitched_overall) >= 2:
+            span_parts: list[str] = []
+            for ly in pitched_overall[:4]:
+                if ly.register_low and ly.register_high:
+                    span_parts.append(f"{ly.role} ({ly.register_low}–{ly.register_high})")
+                elif ly.spectral_centroid_hz:
+                    span_parts.append(f"{ly.role} (~{round(ly.spectral_centroid_hz)} Hz)")
+            if span_parts:
+                first_s, last_s = arr.sections[0], arr.sections[-1]
+                add_finding(
+                    TheoryFinding(
+                        id="find_arr_register_spread",
+                        category="arrangement",
+                        type="register_stratification",
+                        importance=0.70,
+                        measure_range=(first_s.measure_range[0], last_s.measure_range[1]),
+                        time_range=(first_s.time_range[0], last_s.time_range[1]),
+                        recommended_visual_focus="instrument_spotlight",
+                        summary="Arrangement register layout: " + ", ".join(span_parts) + ".",
+                        evidence={
+                            "source": arr.source,
+                            "layers": [
+                                {
+                                    "role": ly.role,
+                                    "register_low": ly.register_low,
+                                    "register_high": ly.register_high,
+                                    "spectral_centroid_hz": ly.spectral_centroid_hz,
+                                    "pattern_role": ly.pattern_role,
+                                }
+                                for ly in pitched_overall
+                            ],
+                        },
+                    )
+                )
+
+        return PassResult(
+            pass_id=self.id,
+            findings_added=added,
+            notes=[f"Arrangement source={arr.source}, roles={','.join(arr.detected_roles)}"],
+        )

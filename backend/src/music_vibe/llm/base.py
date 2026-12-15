@@ -53,6 +53,30 @@ def build_fact_pack(ir: MusicalIR, profile: GenreProfile) -> str:
             for c in ir.harmonic_events()
         ],
         "vocal_analysis": ir.vocal_analysis.model_dump() if ir.vocal_analysis.present else None,
+        "arrangement": (
+            {
+                "source": ir.arrangement.source,
+                "detected_roles": ir.arrangement.detected_roles,
+                "energy_arc": ir.arrangement.energy_arc,
+                "sections": [
+                    {
+                        "section_label": s.section_label,
+                        "measure_range": list(s.measure_range),
+                        "active_layers": s.active_layers,
+                        "entered_layers": s.entered_layers,
+                        "exited_layers": s.exited_layers,
+                        "density_score": s.density_score,
+                        "texture": s.texture,
+                        "layer_roles": {
+                            ly.role: ly.pattern_role for ly in s.layers if ly.active and ly.pattern_role
+                        },
+                    }
+                    for s in ir.arrangement.sections
+                ],
+            }
+            if ir.arrangement.source != "none"
+            else None
+        ),
         "theory_findings": [f.model_dump() for f in ir.theory_findings],
         "essay_focus_points": list(profile.essay_focus_points),
     }
