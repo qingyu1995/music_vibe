@@ -9,6 +9,7 @@ import {
   FileAudio,
   Film,
   FolderOpen,
+  Globe,
   Mic,
   Music2,
   Pause,
@@ -25,6 +26,15 @@ import EssayReader from "@/components/EssayReader";
 import SheetMusicViewer from "@/components/SheetMusicViewer";
 import { VideoStudio } from "@/components/VideoStudio";
 import { api } from "@/lib/api";
+import {
+  type Language,
+  translateFindingType,
+  translateGenreDesc,
+  translateGenreName,
+  translateStage,
+  translateStatus,
+  useLanguage,
+} from "@/lib/i18n";
 import type {
   GenreProfileInfo,
   HealthInfo,
@@ -38,12 +48,7 @@ import type {
 
 type StudioTab = "sheet" | "essay" | "video";
 
-const PIPELINE_STAGES = [
-  { id: "mir", label: "Local MIR & Stems" },
-  { id: "theory", label: "Theory & Vocal" },
-  { id: "essay", label: "Grounded Essay" },
-  { id: "storyboard", label: "4K Video Draft" },
-];
+const PIPELINE_STAGE_IDS = ["mir", "theory", "essay", "storyboard"] as const;
 
 function formatClock(sec: number): string {
   const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
@@ -53,6 +58,7 @@ function formatClock(sec: number): string {
 }
 
 export default function StudioApp() {
+  const { lang, toggleLang, t } = useLanguage();
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [profiles, setProfiles] = useState<GenreProfileInfo[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -85,8 +91,10 @@ export default function StudioApp() {
   const [titleInput, setTitleInput] = useState("");
   const [genreInput, setGenreInput] = useState("modern_pop");
   const [aiModeInput, setAiModeInput] = useState("antigravity");
+  const [outputLangOverride, setOutputLangOverride] = useState<Language | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const effectiveUploadLang: Language = outputLangOverride ?? lang;
 
   // Overrides form
   const [overrideTonic, setOverrideTonic] = useState("G");
@@ -271,7 +279,7 @@ export default function StudioApp() {
           }
         });
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to load project");
+        setErrorBanner(err instanceof Error ? err.message : t.failedLoadProject);
       }
     })();
 
@@ -279,12 +287,12 @@ export default function StudioApp() {
       if (unsubscribe) unsubscribe();
       if (pollTimer) clearInterval(pollTimer);
     };
-  }, [activeProjectId, loadProjectArtifacts, refreshProjects]);
+  }, [activeProjectId, loadProjectArtifacts, refreshProjects, t.failedLoadProject]);
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      setErrorBanner("Please select a file first.");
+      setErrorBanner(t.selectFileFirst);
       return;
     }
     setErrorBanner(null);
@@ -297,6 +305,7 @@ export default function StudioApp() {
               title: titleInput || selectedFile.name.replace(/\.[^.]+$/, ""),
               genreProfile: genreInput,
               aiMode: aiModeInput,
+              language: effectiveUploadLang,
             })
           : await api.importBundle(selectedFile);
 
@@ -306,7 +315,7 @@ export default function StudioApp() {
       await refreshProjects();
       setActiveProjectId(created.id);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Upload failed");
+      setErrorBanner(err instanceof Error ? err.message : t.uploadFailed);
     } finally {
       setBusyAction(null);
     }
@@ -332,7 +341,7 @@ export default function StudioApp() {
       await loadProjectArtifacts(activeProjectId);
       setSheetRefreshNonce((n) => n + 1);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to apply overrides");
+      setErrorBanner(err instanceof Error ? err.message : t.failedApplyOverrides);
     } finally {
       setBusyAction(null);
     }
@@ -368,25 +377,35 @@ export default function StudioApp() {
               <span className="font-serif text-xl font-semibold tracking-tight block leading-none">
                 Music Vibe
               </span>
-              <span className="text-xs text-[var(--ink-muted)]">
-                Automatic Music Theory &amp; Vocal Studio
-              </span>
+              <span className="text-xs text-[var(--ink-muted)]">{t.appSubtitle}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
             {health ? (
               <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--surface-warm)] border border-[var(--border)] text-[var(--ink-muted)]">
                 <span className="w-2 h-2 rounded-full bg-[var(--sage)]" />
-                <span>Laptop Mode</span>
+                <span>{t.laptopMode}</span>
                 <span className="text-[var(--border-strong)]">·</span>
                 <span className="font-mono text-[var(--ink)]">{health.ai_mode}</span>
                 <span className="text-[var(--border-strong)]">·</span>
-                <span>{health.registered_profiles.length} profiles</span>
+                <span>
+                  {health.registered_profiles.length} {t.profilesCount}
+                </span>
               </div>
             ) : (
-              <span className="text-[var(--ink-muted)]">Connecting to local API…</span>
+              <span className="text-[var(--ink-muted)]">{t.connectingApi}</span>
             )}
+            <button
+              id="btn-toggle-language"
+              type="button"
+              onClick={toggleLang}
+              className="studio-btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
+              title="Switch interface language (English / 简体中文)"
+            >
+              <Globe className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{lang === "en" ? "中文" : "EN"}</span>
+            </button>
             <button
               id="btn-new-analysis"
               type="button"
@@ -394,7 +413,7 @@ export default function StudioApp() {
               className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              New / Import
+              {t.newOrImport}
             </button>
           </div>
         </div>
@@ -409,7 +428,7 @@ export default function StudioApp() {
               onClick={() => setErrorBanner(null)}
               className="text-xs font-semibold underline cursor-pointer"
             >
-              Dismiss
+              {t.dismiss}
             </button>
           </div>
         </div>
@@ -421,13 +440,14 @@ export default function StudioApp() {
         <aside className="lg:col-span-3 space-y-4">
           <div className="studio-card p-4">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold">Studio Sessions</h2>
+              <h2 className="text-base font-semibold">{t.studioSessions}</h2>
               <span className="text-xs font-mono text-[var(--ink-muted)]">{projects.length}</span>
             </div>
 
             {projects.length === 0 ? (
               <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                Upload an audio track or import a saved <code className="text-[var(--ink)]">.mvibe.zip</code> bundle to begin.
+                {t.emptySessionsPrefix}{" "}
+                <code className="text-[var(--ink)]">.mvibe.zip</code> {t.emptySessionsSuffix}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -450,29 +470,33 @@ export default function StudioApp() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium text-sm truncate">{p.title}</span>
                             <span
-                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
                                 p.status === "draft_ready"
                                   ? "bg-[var(--sage-soft)] text-[var(--sage)]"
                                   : "bg-[var(--brass-soft)] text-[var(--brass)]"
                               }`}
                             >
-                              {p.status}
+                              {translateStatus(p.status, lang)}
                             </span>
                           </div>
                           <div className="mt-1 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
-                            <span>{p.genre_profile.replace("_", " ")}</span>
+                            <span className="truncate">
+                              {translateGenreName(p.genre_profile, p.genre_profile.replace("_", " "), lang)}
+                            </span>
                             <span>·</span>
-                            <span className="font-mono">{p.completed_stages.length}/4 stages</span>
+                            <span className="font-mono shrink-0">
+                              {p.completed_stages.length}/4 {t.stagesUnit}
+                            </span>
                           </div>
                         </button>
                         <div className="mt-2 pt-2 border-t border-[var(--border)] flex justify-end">
                           <a
                             href={api.bundleUrl(p.id, true)}
                             className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--accent)] flex items-center gap-1"
-                            title="Download portable .mvibe.zip stage cache"
+                            title={t.exportBundleTitle}
                           >
                             <Download className="w-3 h-3" />
-                            Export .mvibe.zip
+                            {t.exportBundle}
                           </a>
                         </div>
                       </div>
@@ -486,10 +510,11 @@ export default function StudioApp() {
           <div className="studio-surface p-4 text-xs text-[var(--ink-muted)] space-y-1.5">
             <div className="font-semibold text-[var(--ink)] flex items-center gap-1.5">
               <Archive className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Portable Stage Caches
+              {t.portableCaches}
             </div>
             <p>
-              Download any session as a <code className="text-[var(--ink)]">.mvibe.zip</code> bundle and re-upload it later to continue editing without re-running audio MIR.
+              {t.portableCachesDesc1}{" "}
+              <code className="text-[var(--ink)]">.mvibe.zip</code> {t.portableCachesDesc2}
             </p>
           </div>
         </aside>
@@ -500,12 +525,8 @@ export default function StudioApp() {
             /* Upload / Import Workspace */
             <div className="studio-card p-6 sm:p-8">
               <div className="max-w-2xl">
-                <h1 className="text-3xl font-semibold text-[var(--ink)]">
-                  Analyze a piece of music
-                </h1>
-                <p className="mt-2 text-sm text-[var(--ink-muted)]">
-                  Generate Western, Jianpu (简谱), and Guitar TAB notation, a grounded music theory &amp; vocal performance essay, and a 4K play-through analysis video draft—all running lightly on your laptop.
-                </p>
+                <h1 className="text-3xl font-semibold text-[var(--ink)]">{t.analyzeHeadline}</h1>
+                <p className="mt-2 text-sm text-[var(--ink-muted)]">{t.analyzeSubhead}</p>
               </div>
 
               <div className="mt-6 flex gap-2 border-b border-[var(--border)] pb-3">
@@ -520,7 +541,7 @@ export default function StudioApp() {
                   }`}
                 >
                   <FileAudio className="w-4 h-4" />
-                  Upload Audio Track
+                  {t.uploadAudioTab}
                 </button>
                 <button
                   id="tab-import-bundle"
@@ -533,7 +554,7 @@ export default function StudioApp() {
                   }`}
                 >
                   <FolderOpen className="w-4 h-4" />
-                  Import .mvibe.zip Cache
+                  {t.importBundleTab}
                 </button>
               </div>
 
@@ -550,18 +571,16 @@ export default function StudioApp() {
                           {selectedFile
                             ? selectedFile.name
                             : uploadMode === "audio"
-                              ? "Choose audio file (.wav, .mp3, .flac, .m4a)"
-                              : "Choose saved stage cache (.mvibe.zip)"}
+                              ? t.chooseAudioFile
+                              : t.chooseBundleFile}
                         </div>
                         <div className="text-xs text-[var(--ink-muted)]">
-                          {uploadMode === "audio"
-                            ? "Sequential local MIR keeps laptop memory usage bounded."
-                            : "Instantly restores verified analysis, essay, overrides, and 4K video draft."}
+                          {uploadMode === "audio" ? t.uploadAudioHint : t.importBundleHint}
                         </div>
                       </div>
                     </div>
                     <span className="studio-btn-secondary px-3 py-1.5 text-xs shrink-0 text-center">
-                      Browse file
+                      {t.browseFile}
                     </span>
                     <input
                       ref={fileInputRef}
@@ -576,24 +595,24 @@ export default function StudioApp() {
 
                 {uploadMode === "audio" && (
                   <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label htmlFor="input-title" className="block text-xs font-semibold mb-1.5">
-                          Track Title (optional)
+                          {t.trackTitleLabel}
                         </label>
                         <input
                           id="input-title"
                           type="text"
                           value={titleInput}
                           onChange={(e) => setTitleInput(e.target.value)}
-                          placeholder="e.g., Midnight Pop Hook or Autumn Leaves"
+                          placeholder={t.trackTitlePlaceholder}
                           className="studio-input w-full px-3 py-2 text-sm"
                         />
                       </div>
 
                       <div>
                         <label htmlFor="select-ai-mode" className="block text-xs font-semibold mb-1.5">
-                          AI Execution Mode
+                          {t.aiModeLabel}
                         </label>
                         <select
                           id="select-ai-mode"
@@ -601,17 +620,30 @@ export default function StudioApp() {
                           onChange={(e) => setAiModeInput(e.target.value)}
                           className="studio-input w-full px-3 py-2 text-sm"
                         >
-                          <option value="antigravity">Antigravity Plugin (Local MCP — No API Key)</option>
-                          <option value="gemini">Gemini Cloud API (Text + Multimodal Vocals)</option>
-                          <option value="claude">Claude Cloud API</option>
+                          <option value="antigravity">{t.aiModeAntigravity}</option>
+                          <option value="gemini">{t.aiModeGemini}</option>
+                          <option value="claude">{t.aiModeClaude}</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label htmlFor="select-output-lang" className="block text-xs font-semibold mb-1.5">
+                          {t.outputLanguageLabel}
+                        </label>
+                        <select
+                          id="select-output-lang"
+                          value={effectiveUploadLang}
+                          onChange={(e) => setOutputLangOverride(e.target.value as Language)}
+                          className="studio-input w-full px-3 py-2 text-sm"
+                        >
+                          <option value="en">{t.langEnOption}</option>
+                          <option value="zh">{t.langZhOption}</option>
                         </select>
                       </div>
                     </div>
 
                     <div>
-                      <span className="block text-xs font-semibold mb-2">
-                        Genre Profile (Extensible Registry)
-                      </span>
+                      <span className="block text-xs font-semibold mb-2">{t.genreProfileLabel}</span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {profiles.map((prof) => {
                           const active = genreInput === prof.id;
@@ -626,14 +658,16 @@ export default function StudioApp() {
                                   : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
                               }`}
                             >
-                              <div className="flex items-center justify-between">
-                                <span className="font-semibold text-sm">{prof.display_name}</span>
-                                <span className="text-[11px] font-mono text-[var(--ink-muted)]">
-                                  grid {prof.quantize_grid} · vocal:{prof.vocal_analysis_mode}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-sm">
+                                  {translateGenreName(prof.id, prof.display_name, lang)}
+                                </span>
+                                <span className="text-[11px] font-mono text-[var(--ink-muted)] shrink-0">
+                                  {t.gridLabel} {prof.quantize_grid} · {t.vocalLabel}:{prof.vocal_analysis_mode}
                                 </span>
                               </div>
                               <p className="mt-1.5 text-xs text-[var(--ink-muted)] leading-relaxed">
-                                {prof.description}
+                                {translateGenreDesc(prof.id, prof.description, lang)}
                               </p>
                             </button>
                           );
@@ -652,10 +686,10 @@ export default function StudioApp() {
                   >
                     <Sparkles className="w-4 h-4" />
                     {busyAction === "upload"
-                      ? "Processing…"
+                      ? t.processing
                       : uploadMode === "audio"
-                        ? "Start Analysis Pipeline"
-                        : "Import & Restore Session"}
+                        ? t.startPipeline
+                        : t.importRestore}
                   </button>
                 </div>
               </form>
@@ -672,7 +706,7 @@ export default function StudioApp() {
                       <span className="font-mono text-[var(--ink)]">
                         {analysis
                           ? `${analysis.metadata.global_key.tonic} ${analysis.metadata.global_key.mode}`
-                          : activeProject.genre_profile}
+                          : translateGenreName(activeProject.genre_profile, activeProject.genre_profile, lang)}
                       </span>
                       {analysis && (
                         <>
@@ -686,7 +720,7 @@ export default function StudioApp() {
                             <>
                               <span>·</span>
                               <span className="inline-flex items-center gap-1 text-[var(--sage)] font-medium">
-                                <Mic className="w-3 h-3" /> Vocal Analysis Active
+                                <Mic className="w-3 h-3" /> {t.vocalAnalysisActive}
                               </span>
                             </>
                           )}
@@ -701,19 +735,19 @@ export default function StudioApp() {
                       className="studio-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Download .mvibe.zip
+                      {t.downloadBundle}
                     </a>
                   </div>
                 </div>
 
                 {/* Stage Progress Stepper */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                  {PIPELINE_STAGES.map((st) => {
-                    const done = activeProject.completed_stages.includes(st.id);
-                    const running = activeProject.current_stage === st.id && !done;
+                  {PIPELINE_STAGE_IDS.map((stageId) => {
+                    const done = activeProject.completed_stages.includes(stageId);
+                    const running = activeProject.current_stage === stageId && !done;
                     return (
                       <div
-                        key={st.id}
+                        key={stageId}
                         className={`rounded-lg px-3 py-2 border text-xs flex items-center gap-2 ${
                           done
                             ? "bg-[var(--sage-soft)] border-[#c6e3d4] text-[var(--sage)]"
@@ -723,7 +757,7 @@ export default function StudioApp() {
                         }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="font-medium truncate">{st.label}</span>
+                        <span className="font-medium truncate">{translateStage(stageId, lang)}</span>
                       </div>
                     );
                   })}
@@ -752,7 +786,7 @@ export default function StudioApp() {
                       type="button"
                       onClick={togglePlayback}
                       className="studio-btn-primary w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer"
-                      aria-label={isPlaying ? "Pause audio" : "Play audio"}
+                      aria-label={isPlaying ? t.pauseAudio : t.playAudio}
                     >
                       {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
                     </button>
@@ -769,10 +803,10 @@ export default function StudioApp() {
                         step={0.05}
                         value={currentTimeSec}
                         onChange={(e) => {
-                          const t = Number(e.target.value);
-                          setCurrentTimeSec(t);
-                          if (audioRef.current) audioRef.current.currentTime = t;
-                          const m = analysis?.harmony.find((c) => t >= c.start_sec && t < c.end_sec);
+                          const tSec = Number(e.target.value);
+                          setCurrentTimeSec(tSec);
+                          if (audioRef.current) audioRef.current.currentTime = tSec;
+                          const m = analysis?.harmony.find((c) => tSec >= c.start_sec && tSec < c.end_sec);
                           if (m) setActiveMeasure(m.measure);
                         }}
                         className="flex-1 accent-[var(--accent)] cursor-pointer"
@@ -807,7 +841,7 @@ export default function StudioApp() {
                   }`}
                 >
                   <Music2 className="w-4 h-4" />
-                  Sheet Music &amp; Harmony
+                  {t.tabSheet}
                 </button>
                 <button
                   id="studio-tab-essay"
@@ -820,7 +854,7 @@ export default function StudioApp() {
                   }`}
                 >
                   <BookOpen className="w-4 h-4" />
-                  Theory &amp; Vocal Essay
+                  {t.tabEssay}
                 </button>
                 <button
                   id="studio-tab-video"
@@ -833,7 +867,7 @@ export default function StudioApp() {
                   }`}
                 >
                   <Film className="w-4 h-4" />
-                  4K Video Draft &amp; Timeline
+                  {t.tabVideo}
                 </button>
               </div>
 
@@ -845,15 +879,15 @@ export default function StudioApp() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
-                          Recognized Chord Progression
+                          {t.recognizedProgression}
                         </span>
                         <h3 className="text-lg font-semibold">
-                          {activeProgression ? activeProgression.label : "Harmonic Sequence"}
+                          {activeProgression ? activeProgression.label : t.harmonicSequence}
                         </h3>
                       </div>
                       {activeChord?.recommended_scale && (
                         <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[var(--surface-warm)] border border-[var(--border)] text-[var(--ink-muted)]">
-                          Scale: <strong className="text-[var(--ink)]">{activeChord.recommended_scale}</strong>
+                          {t.scaleLabel}: <strong className="text-[var(--ink)]">{activeChord.recommended_scale}</strong>
                         </span>
                       )}
                     </div>
@@ -914,9 +948,7 @@ export default function StudioApp() {
                   {/* Detected Theory & Vocal Highlights */}
                   {analysis.theory_findings.length > 0 && (
                     <div className="studio-card p-5 space-y-3">
-                      <h3 className="text-base font-semibold">
-                        Detected Theory &amp; Vocal Highlights
-                      </h3>
+                      <h3 className="text-base font-semibold">{t.detectedHighlights}</h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {analysis.theory_findings.map((finding) => (
                           <div
@@ -925,7 +957,7 @@ export default function StudioApp() {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-[var(--ink)] capitalize">
-                                {finding.type.replaceAll("_", " ")}
+                                {translateFindingType(finding.type, lang)}
                               </span>
                               <span className="font-mono text-[11px] text-[var(--accent)]">
                                 m.{finding.measure_range[0]}
@@ -947,14 +979,12 @@ export default function StudioApp() {
                   <form onSubmit={handleSaveOverrides} className="studio-card p-5 space-y-3">
                     <div className="flex items-center gap-2">
                       <Sliders className="w-4 h-4 text-[var(--accent)]" />
-                      <h3 className="text-base font-semibold">
-                        Quick-Fix Overrides (Skips Audio MIR)
-                      </h3>
+                      <h3 className="text-base font-semibold">{t.quickFixOverrides}</h3>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
                       <div>
                         <label htmlFor="override-tonic" className="block text-xs font-medium mb-1">
-                          Key Tonic
+                          {t.keyTonic}
                         </label>
                         <input
                           id="override-tonic"
@@ -965,7 +995,7 @@ export default function StudioApp() {
                       </div>
                       <div>
                         <label htmlFor="override-mode" className="block text-xs font-medium mb-1">
-                          Mode
+                          {t.mode}
                         </label>
                         <select
                           id="override-mode"
@@ -981,7 +1011,7 @@ export default function StudioApp() {
                       </div>
                       <div>
                         <label htmlFor="override-bpm" className="block text-xs font-medium mb-1">
-                          Global BPM
+                          {t.globalBpm}
                         </label>
                         <input
                           id="override-bpm"
@@ -993,7 +1023,7 @@ export default function StudioApp() {
                       </div>
                       <div>
                         <label htmlFor="override-chord-bar" className="block text-xs font-medium mb-1">
-                          Fix Bar (opt.)
+                          {t.fixBarOpt}
                         </label>
                         <select
                           id="override-chord-bar"
@@ -1001,7 +1031,7 @@ export default function StudioApp() {
                           onChange={(e) => setOverrideChordId(e.target.value)}
                           className="studio-input w-full px-2.5 py-1.5 text-xs font-mono"
                         >
-                          <option value="">None</option>
+                          <option value="">{t.noneOption}</option>
                           {analysis.harmony.map((ch) => (
                             <option key={ch.id} value={ch.id}>
                               m.{ch.measure} ({ch.symbol})
@@ -1011,13 +1041,13 @@ export default function StudioApp() {
                       </div>
                       <div>
                         <label htmlFor="override-chord-sym" className="block text-xs font-medium mb-1">
-                          New Chord
+                          {t.newChord}
                         </label>
                         <input
                           id="override-chord-sym"
                           value={overrideChordSymbol}
                           onChange={(e) => setOverrideChordSymbol(e.target.value)}
-                          placeholder="e.g. B7#11"
+                          placeholder={t.newChordPlaceholder}
                           className="studio-input w-full px-3 py-1.5 text-sm font-mono"
                         />
                       </div>
@@ -1028,7 +1058,7 @@ export default function StudioApp() {
                         className="studio-btn-primary px-4 py-2 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        {busyAction === "overrides" ? "Re-deriving…" : "Apply & Re-derive"}
+                        {busyAction === "overrides" ? t.rederiving : t.applyRederive}
                       </button>
                     </div>
                   </form>

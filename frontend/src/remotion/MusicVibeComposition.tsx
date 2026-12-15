@@ -32,20 +32,29 @@ export type MusicVibeCompositionProps = {
   effectiveDurationSec?: number;
 };
 
-const VISUAL_FOCUS_TITLES: Record<string, string> = {
-  melody_contour: "MELODY CONTOUR",
-  chord_voicing: "CHORD VOICING",
-  rhythm_tempo: "RHYTHM & GROOVE",
-  vocal_performance: "VOCAL PERFORMANCE",
-  instrument_spotlight: "INSTRUMENT SPOTLIGHT",
+const VISUAL_FOCUS_TITLES: Record<string, { en: string; zh: string }> = {
+  melody_contour: { en: "MELODY CONTOUR", zh: "旋律走向" },
+  chord_voicing: { en: "CHORD VOICING", zh: "和弦声部" },
+  rhythm_tempo: { en: "RHYTHM & GROOVE", zh: "节奏律动" },
+  vocal_performance: { en: "VOCAL PERFORMANCE", zh: "人声表现" },
+  instrument_spotlight: { en: "INSTRUMENT SPOTLIGHT", zh: "乐器聚焦" },
 };
 
-const NOTATION_TITLES: Record<string, string> = {
-  western: "Western Staff",
-  jianpu: "Jianpu (简谱)",
-  guitar_tab: "Guitar TAB",
-  dual_western_jianpu: "Dual: Western + Jianpu",
-  dual_western_tab: "Dual: Western + TAB",
+const NOTATION_TITLES: Record<string, { en: string; zh: string }> = {
+  western: { en: "Western Staff", zh: "五线谱" },
+  jianpu: { en: "Jianpu (简谱)", zh: "简谱 (Jianpu)" },
+  guitar_tab: { en: "Guitar TAB", zh: "吉他六线谱 (TAB)" },
+  dual_western_jianpu: { en: "Dual: Western + Jianpu", zh: "双谱：五线谱 + 简谱" },
+  dual_western_tab: { en: "Dual: Western + TAB", zh: "双谱：五线谱 + 吉他谱" },
+};
+
+const CALLOUT_CAT_ZH: Record<string, string> = {
+  harmony: "和声",
+  melody: "旋律",
+  rhythm: "节奏",
+  vocal: "人声",
+  instrument: "器乐",
+  overview: "总览",
 };
 
 export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
@@ -59,6 +68,8 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
   const { fps, width } = useVideoConfig();
   const scale = width / 1920;
 
+  const isZh = draft.video_config.language === "zh";
+  const langKey = isZh ? "zh" : "en";
   const theme = VIDEO_THEMES[draft.video_config.theme] ?? VIDEO_THEMES.warm_studio;
   const baseDuration = Math.max(1, analysis.metadata.duration_sec || 10);
 
@@ -147,6 +158,8 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
 
   const keyLabel = `${analysis.metadata.global_key.tonic} ${analysis.metadata.global_key.mode}`;
   const focusMode = activeScene?.visual_focus ?? "melody_contour";
+  const sansFont = '"PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
+  const serifFont = 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif';
 
   return (
     <AbsoluteFill style={{ backgroundColor: theme.bg, overflow: "hidden" }}>
@@ -203,7 +216,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
           padding: "24px 32px",
           gap: 18,
           color: theme.ink,
-          fontFamily: "system-ui, -apple-system, sans-serif",
+          fontFamily: sansFont,
           boxSizing: "border-box",
           position: "relative",
         }}
@@ -234,7 +247,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontFamily: "Georgia, serif",
+                fontFamily: serifFont,
                 fontWeight: 700,
                 fontSize: 22,
                 flexShrink: 0,
@@ -247,7 +260,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 style={{
                   fontSize: 24,
                   fontWeight: 700,
-                  fontFamily: "Georgia, serif",
+                  fontFamily: serifFont,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -256,7 +269,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 {analysis.metadata.title}
               </div>
               <div style={{ fontSize: 13, color: theme.inkMuted, fontFamily: "monospace" }}>
-                Key: {keyLabel} · {Math.round(analysis.metadata.bpm_global)} BPM ·{" "}
+                {isZh ? "调性" : "Key"}: {keyLabel} · {Math.round(analysis.metadata.bpm_global)} BPM ·{" "}
                 {analysis.metadata.time_signature} · {analysis.metadata.feel.type}
               </div>
             </div>
@@ -332,12 +345,14 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
               }}
             >
               <span style={{ fontWeight: 700, color: theme.ink }}>
-                {NOTATION_TITLES[desiredFormat] ?? desiredFormat}
+                {NOTATION_TITLES[desiredFormat]?.[langKey] ?? desiredFormat}
               </span>
               <span style={{ fontFamily: "monospace", color: theme.inkMuted }}>
                 {activeScene
                   ? `${activeScene.title} (m.${activeScene.start_measure}–${activeScene.end_measure})`
-                  : `Measure ${activeMeasure}`}
+                  : isZh
+                    ? `第 ${activeMeasure} 小节`
+                    : `Measure ${activeMeasure}`}
               </span>
             </div>
 
@@ -404,7 +419,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     fontSize: 20,
                   }}
                 >
-                  Loading engraved sheet music…
+                  {isZh ? "正在加载矢量乐谱…" : "Loading engraved sheet music…"}
                 </div>
               )}
             </div>
@@ -436,10 +451,11 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     color: theme.accent,
                   }}
                 >
-                  DYNAMIC FOCUS · {VISUAL_FOCUS_TITLES[focusMode] ?? focusMode}
+                  {isZh ? "动态焦点" : "DYNAMIC FOCUS"} ·{" "}
+                  {VISUAL_FOCUS_TITLES[focusMode]?.[langKey] ?? focusMode}
                 </span>
                 <span style={{ fontSize: 12, fontFamily: "monospace", color: theme.inkMuted }}>
-                  {activeScene?.title ?? "Section"}
+                  {activeScene?.title ?? (isZh ? "段落" : "Section")}
                 </span>
               </div>
 
@@ -450,6 +466,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                   musicSec={musicSec}
                   activeChord={activeChord}
                   theme={theme}
+                  language={langKey}
                 />
               </div>
             </div>
@@ -480,7 +497,9 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                         color: theme.accent,
                       }}
                     >
-                      THEORY NOTE · {activeCallout.category}
+                      {isZh
+                        ? `乐理批注 · ${CALLOUT_CAT_ZH[activeCallout.category] ?? activeCallout.category}`
+                        : `THEORY NOTE · ${activeCallout.category}`}
                     </span>
                     <span
                       style={{
@@ -500,7 +519,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     style={{
                       fontSize: 22,
                       fontWeight: 700,
-                      fontFamily: "Georgia, serif",
+                      fontFamily: serifFont,
                       color: theme.ink,
                       marginTop: 6,
                     }}
@@ -530,24 +549,31 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                       color: theme.inkMuted,
                     }}
                   >
-                    LISTENING CONTEXT
+                    {isZh ? "聆听导览" : "LISTENING CONTEXT"}
                   </div>
                   <div
                     style={{
                       fontSize: 21,
                       fontWeight: 700,
-                      fontFamily: "Georgia, serif",
+                      fontFamily: serifFont,
                       color: theme.ink,
                     }}
                   >
-                    {activeScene?.title ?? "Play-Through"} · Measure {activeMeasure}
+                    {activeScene?.title ?? (isZh ? "演奏导览" : "Play-Through")} ·{" "}
+                    {isZh ? `第 ${activeMeasure} 小节` : `Measure ${activeMeasure}`}
                   </div>
                   <p style={{ fontSize: 16, lineHeight: 1.45, color: theme.inkMuted, margin: 0 }}>
                     {activeChord
-                      ? `Current harmony: ${activeChord.symbol} (${activeChord.roman_numeral || activeChord.function})${
-                          activeChord.recommended_scale ? ` · Scale: ${activeChord.recommended_scale}` : ""
-                        }.`
-                      : "Follow the highlighted score and harmonic progression strip below."}
+                      ? isZh
+                        ? `当前和声：${activeChord.symbol}（${activeChord.roman_numeral || activeChord.function}）${
+                            activeChord.recommended_scale ? ` · 音阶：${activeChord.recommended_scale}` : ""
+                          }。`
+                        : `Current harmony: ${activeChord.symbol} (${activeChord.roman_numeral || activeChord.function})${
+                            activeChord.recommended_scale ? ` · Scale: ${activeChord.recommended_scale}` : ""
+                          }.`
+                      : isZh
+                        ? "跟随高亮乐谱与下方和弦进行条聆听全曲结构。"
+                        : "Follow the highlighted score and harmonic progression strip below."}
                   </p>
                 </>
               )}
@@ -581,7 +607,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     color: theme.inkMuted,
                   }}
                 >
-                  RECOGNIZED PROGRESSION
+                  {isZh ? "识别和弦进行" : "RECOGNIZED PROGRESSION"}
                 </span>
                 <span
                   style={{
@@ -590,7 +616,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     color: theme.accent,
                   }}
                 >
-                  {activeProgression?.label ?? "Harmonic Phrase Window"}
+                  {activeProgression?.label ?? (isZh ? "和声乐句窗口" : "Harmonic Phrase Window")}
                 </span>
               </div>
               {activeChord?.recommended_scale && draft.video_config.show_chord_scales && (
@@ -605,7 +631,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     fontWeight: 600,
                   }}
                 >
-                  Chord-Scale: {activeChord.recommended_scale}
+                  {isZh ? "和弦音阶" : "Chord-Scale"}: {activeChord.recommended_scale}
                 </span>
               )}
             </div>
@@ -664,7 +690,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                             color: theme.accent,
                           }}
                         >
-                          NOW PLAYING
+                          {isZh ? "正在播放" : "NOW PLAYING"}
                         </div>
                         <div style={{ fontSize: 13, color: theme.inkMuted }}>
                           {c.function.replaceAll("_", " ")}
@@ -685,6 +711,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
             localSec={lookup.qaLocalSec ?? 0}
             phase={lookup.qaPhase ?? "intro"}
             theme={theme}
+            language={langKey}
           />
         )}
       </div>

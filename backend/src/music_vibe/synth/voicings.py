@@ -142,6 +142,8 @@ def describe_harmonic_contrast(
     orig_pcs: list[str],
     alt_symbol: str,
     alt_pcs: list[str],
+    *,
+    language: str = "en",
 ) -> str:
     """Produce a concise, musically grounded comparison of common tones and shifts."""
     orig_pc_nums = {TONIC_TO_PC.get(_normalize_note(p), -1) for p in orig_pcs} - {-1}
@@ -150,6 +152,20 @@ def describe_harmonic_contrast(
     shared = [p for p in orig_pcs if TONIC_TO_PC.get(_normalize_note(p), -1) in alt_pc_nums]
     unique_orig = [p for p in orig_pcs if TONIC_TO_PC.get(_normalize_note(p), -1) not in alt_pc_nums]
     unique_alt = [p for p in alt_pcs if TONIC_TO_PC.get(_normalize_note(p), -1) not in orig_pc_nums]
+
+    if language.strip().lower().startswith("zh"):
+        parts_zh: list[str] = []
+        if shared:
+            parts_zh.append(f"共同保留音为 {', '.join(shared[:3])}")
+        if unique_orig and unique_alt:
+            parts_zh.append(
+                f"{orig_symbol} 突出 {', '.join(unique_orig[:3])}，而 {alt_symbol} 转向 {', '.join(unique_alt[:3])}"
+            )
+        elif unique_orig:
+            parts_zh.append(f"{orig_symbol} 增添了色彩音 {', '.join(unique_orig[:3])}")
+        if not parts_zh:
+            return f"请对比聆听 {orig_symbol} 与 {alt_symbol} 在和声张力与声部进行上的差异。"
+        return "核心和声对比：" + "；".join(parts_zh) + "。"
 
     parts: list[str] = []
     if shared:

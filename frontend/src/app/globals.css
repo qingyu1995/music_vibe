@@ -21,14 +21,14 @@
   body {
     background-color: var(--paper);
     color: var(--ink);
-    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
-    line-height: 1.55;
+    font-family: var(--font-sans), "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
   }
 
   h1,
   h2,
   h3 {
-    font-family: var(--font-serif), Georgia, serif;
+    font-family: var(--font-serif), "Songti SC", "Noto Serif SC", "PingFang SC", Georgia, serif;
     letter-spacing: -0.015em;
   }
 

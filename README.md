@@ -1,5 +1,7 @@
 # Music Vibe
 
+> **Language**: English | [简体中文](README.zh-CN.md)
+
 **Laptop-first automatic music theory & vocal performance analysis studio.**
 
 Music Vibe takes an audio recording (starting with **Modern Pop** and **Jazz**, and built on an expandable plugin registry for additional genres) and produces three synchronized deliverables from one canonical timeline:

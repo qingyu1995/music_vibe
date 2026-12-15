@@ -73,15 +73,18 @@ class ProjectWorkspace:
         *,
         depth: str | None = None,
         provider: str | None = None,
+        language: str | None = None,
     ) -> None:
         self.ensure_dirs()
         self.essay_path.write_text(markdown, encoding="utf-8")
-        if depth or provider:
+        if depth or provider or language:
             meta = self.load_essay_meta()
             if depth:
                 meta["depth"] = depth
             if provider:
                 meta["provider"] = provider
+            if language:
+                meta["language"] = language
             (self.root / "essay_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     def load_essay(self) -> str | None:
@@ -92,8 +95,10 @@ class ProjectWorkspace:
     def load_essay_meta(self) -> dict[str, str]:
         meta_path = self.root / "essay_meta.json"
         if not meta_path.exists():
-            return {"depth": "intermediate", "provider": "antigravity"}
-        return json.loads(meta_path.read_text(encoding="utf-8"))
+            return {"depth": "intermediate", "provider": "antigravity", "language": "en"}
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta.setdefault("language", "en")
+        return meta
 
     def save_storyboard(self, draft: StoryboardDraft) -> None:
         self.ensure_dirs()

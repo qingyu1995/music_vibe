@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Download, Printer, Table2 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { translateNotation, useLanguage } from "@/lib/i18n";
 import type { MusicalIR, NotationFormat, SheetMusicResult } from "@/lib/types";
 
 interface SheetMusicViewerProps {
@@ -17,12 +18,12 @@ interface SheetMusicViewerProps {
   refreshNonce: number;
 }
 
-const FORMAT_OPTIONS: Array<{ id: NotationFormat; label: string }> = [
-  { id: "western", label: "Western" },
-  { id: "jianpu", label: "Jianpu (简谱)" },
-  { id: "guitar_tab", label: "Guitar TAB" },
-  { id: "dual_western_jianpu", label: "Dual: Western + Jianpu" },
-  { id: "dual_western_tab", label: "Dual: Western + TAB" },
+const FORMAT_IDS: NotationFormat[] = [
+  "western",
+  "jianpu",
+  "guitar_tab",
+  "dual_western_jianpu",
+  "dual_western_tab",
 ];
 
 export default function SheetMusicViewer({
@@ -35,6 +36,7 @@ export default function SheetMusicViewer({
   onSeekToMeasure,
   refreshNonce,
 }: SheetMusicViewerProps) {
+  const { lang, t } = useLanguage();
   const [sheet, setSheet] = useState<SheetMusicResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -104,24 +106,24 @@ export default function SheetMusicViewer({
     <div className="studio-card p-5 space-y-4">
       {/* Switcher + Exports Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Sheet music format">
-          {FORMAT_OPTIONS.map((opt) => {
-            const selected = opt.id === notationFormat;
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t.sheetFormatAria}>
+          {FORMAT_IDS.map((fmtId) => {
+            const selected = fmtId === notationFormat;
             return (
               <button
-                key={opt.id}
-                id={`notation-btn-${opt.id}`}
+                key={fmtId}
+                id={`notation-btn-${fmtId}`}
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                onClick={() => onNotationFormatChange(opt.id)}
+                onClick={() => onNotationFormatChange(fmtId)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   selected
                     ? "bg-[var(--ink)] text-[#faf7f2]"
                     : "bg-[var(--surface-warm)] text-[var(--ink)] border border-[var(--border)] hover:border-[var(--border-strong)]"
                 }`}
               >
-                {opt.label}
+                {translateNotation(fmtId, lang)}
               </button>
             );
           })}
@@ -129,14 +131,14 @@ export default function SheetMusicViewer({
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <a
-            href={api.sheetMusicExportUrl(projectId, "print_html", notationFormat)}
+            href={api.sheetMusicExportUrl(projectId, "print_html", notationFormat, lang)}
             target="_blank"
             rel="noreferrer"
             className="studio-btn-secondary px-2.5 py-1.5 flex items-center gap-1.5"
-            title="Open print-ready view to save PDF"
+            title={t.printPdfTitle}
           >
             <Printer className="w-3.5 h-3.5" />
-            PDF / Print
+            {t.printPdf}
           </a>
           <a
             href={api.sheetMusicExportUrl(projectId, "svg", notationFormat)}
@@ -169,19 +171,19 @@ export default function SheetMusicViewer({
         </div>
       ) : loading && !sheet ? (
         <div className="studio-surface p-10 text-center text-sm text-[var(--ink-muted)]">
-          Engraving vector score…
+          {t.engravingScore}
         </div>
       ) : sheet ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
             <span>
-              Click any measure to seek audio playback · Active:{" "}
+              {t.clickMeasureHint}{" "}
               <strong className="font-mono text-[var(--accent)]">m.{activeMeasure}</strong>
             </span>
             <span className="font-mono">
-              Engine: {sheet.engine}
+              {t.engineLabel}: {sheet.engine}
               {sheet.chord_diagrams_count > 0
-                ? ` · ${sheet.chord_diagrams_count} guitar chord diagrams`
+                ? ` · ${sheet.chord_diagrams_count} ${t.guitarDiagrams}`
                 : ""}
             </span>
           </div>
@@ -202,7 +204,7 @@ export default function SheetMusicViewer({
           className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] flex items-center gap-1.5 cursor-pointer"
         >
           <Table2 className="w-3.5 h-3.5" />
-          {showMeasureTable ? "Hide bar-by-bar data table" : "Show bar-by-bar data table"}
+          {showMeasureTable ? t.hideBarTable : t.showBarTable}
         </button>
 
         {showMeasureTable && (
@@ -210,13 +212,13 @@ export default function SheetMusicViewer({
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border)] text-[var(--ink-muted)]">
-                  <th className="py-2 pr-3 font-medium">Bar</th>
-                  <th className="py-2 pr-3 font-medium">Time</th>
-                  <th className="py-2 pr-3 font-medium">Chord</th>
-                  <th className="py-2 pr-3 font-medium">Roman</th>
-                  <th className="py-2 pr-3 font-medium">Western</th>
-                  <th className="py-2 pr-3 font-medium">Jianpu</th>
-                  <th className="py-2 font-medium">Guitar TAB</th>
+                  <th className="py-2 pr-3 font-medium">{t.colBar}</th>
+                  <th className="py-2 pr-3 font-medium">{t.colTime}</th>
+                  <th className="py-2 pr-3 font-medium">{t.colChord}</th>
+                  <th className="py-2 pr-3 font-medium">{t.colRoman}</th>
+                  <th className="py-2 pr-3 font-medium">{t.colWestern}</th>
+                  <th className="py-2 pr-3 font-medium">{t.colJianpu}</th>
+                  <th className="py-2 font-medium">{t.colGuitarTab}</th>
                 </tr>
               </thead>
               <tbody>
@@ -245,7 +247,7 @@ export default function SheetMusicViewer({
                       </td>
                       <td className="py-2 font-mono">
                         {note?.guitar_tab
-                          ? `Str ${note.guitar_tab.string} · Fret ${note.guitar_tab.fret}`
+                          ? `${t.strPrefix} ${note.guitar_tab.string} · ${t.fretPrefix} ${note.guitar_tab.fret}`
                           : "—"}
                       </td>
                     </tr>

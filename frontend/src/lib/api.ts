@@ -35,12 +35,14 @@ export const api = {
     title: string;
     genreProfile: string;
     aiMode: string;
+    language?: "en" | "zh";
   }): Promise<ProjectRecord> => {
     const fd = new FormData();
     fd.append("file", params.file);
     if (params.title.trim()) fd.append("title", params.title.trim());
     fd.append("genre_profile", params.genreProfile);
     fd.append("ai_mode", params.aiMode);
+    if (params.language) fd.append("language", params.language);
     fd.append("auto_analyze", "true");
     return apiJson<ProjectRecord>("/api/projects", { method: "POST", body: fd });
   },
@@ -64,11 +66,14 @@ export const api = {
   sheetMusicExportUrl: (
     id: string,
     exportType: "svg" | "musicxml" | "midi" | "print_html",
-    format: NotationFormat
+    format: NotationFormat,
+    language?: "en" | "zh"
   ) =>
     `${API_BASE}/api/projects/${id}/sheet-music/export?export_type=${encodeURIComponent(
       exportType
-    )}&format=${encodeURIComponent(format)}`,
+    )}&format=${encodeURIComponent(format)}${
+      language ? `&language=${encodeURIComponent(language)}` : ""
+    }`,
 
   analysis: (id: string) => apiJson<MusicalIR>(`/api/projects/${id}/analysis`),
 
@@ -98,6 +103,7 @@ export const api = {
       customFocus: string;
       aiMode?: string;
       excerptFormat?: NotationFormat;
+      language?: "en" | "zh";
     }
   ) =>
     apiJson<HydratedEssay>(`/api/projects/${id}/essay/regenerate`, {
@@ -108,28 +114,32 @@ export const api = {
         custom_focus: params.customFocus || null,
         ai_mode: params.aiMode || null,
         excerpt_format: params.excerptFormat || "jianpu",
+        language: params.language || null,
       }),
     }),
 
   essayExportUrl: (
     id: string,
     exportType: "markdown" | "print_html",
-    excerptFormat: NotationFormat = "jianpu"
+    excerptFormat: NotationFormat = "jianpu",
+    language?: "en" | "zh"
   ) =>
     `${API_BASE}/api/projects/${id}/essay/export?export_type=${encodeURIComponent(
       exportType
-    )}&excerpt_format=${encodeURIComponent(excerptFormat)}`,
+    )}&excerpt_format=${encodeURIComponent(excerptFormat)}${
+      language ? `&language=${encodeURIComponent(language)}` : ""
+    }`,
 
   videoDraft: (id: string) => apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft`),
 
   videoDraftValidation: (id: string) =>
     apiJson<StoryboardValidationReport>(`/api/projects/${id}/video/draft/validation`),
 
-  autoRebuildVideoDraft: (id: string, resetQa = false) =>
+  autoRebuildVideoDraft: (id: string, resetQa = false, language?: "en" | "zh") =>
     apiJson<StoryboardDraft>(`/api/projects/${id}/video/draft/auto`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reset_qa: resetQa }),
+      body: JSON.stringify({ reset_qa: resetQa, language: language ?? null }),
     }),
 
   saveVideoDraft: (id: string, draft: StoryboardDraft) =>
@@ -141,7 +151,12 @@ export const api = {
 
   askDraftQA: (
     id: string,
-    payload: { anchor_measure: number; question: string; alternative_chord?: string }
+    payload: {
+      anchor_measure: number;
+      question: string;
+      alternative_chord?: string;
+      language?: "en" | "zh";
+    }
   ) =>
     apiJson<QAComparisonSegment>(`/api/projects/${id}/video/draft/qa`, {
       method: "POST",

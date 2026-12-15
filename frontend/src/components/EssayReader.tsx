@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { type Language, useLanguage } from "@/lib/i18n";
 import type {
   CitationRef,
   HydratedEssay,
@@ -35,7 +36,8 @@ function fmtClock(sec: number): string {
 function renderInlineMarkdown(
   text: string,
   citeMap: Map<string, CitationRef>,
-  onSeekToMeasure: (m: number, t: number) => void
+  onSeekToMeasure: (m: number, t: number) => void,
+  labels: { unverified: string; jumpTo: string }
 ): React.ReactNode[] {
   // Split on citation tokens [[m.X]] / [[m.X-Y]] first
   const parts = text.split(/(\[\[m\.\d+(?:\s*[-–]\s*\d+)?\]\])/g);
@@ -46,7 +48,7 @@ function renderInlineMarkdown(
         return (
           <span
             key={idx}
-            title={ref.reason || "Unverified bar citation"}
+            title={ref.reason || labels.unverified}
             className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded bg-[var(--brass-soft)] text-[var(--brass)] font-mono text-[11px]"
           >
             {chunk}
@@ -64,8 +66,8 @@ function renderInlineMarkdown(
           onClick={() => onSeekToMeasure(ref.start_measure, ref.start_sec)}
           title={
             ref.chords.length > 0
-              ? `Jump to ${barLabel} (${ref.chords.join(" → ")})`
-              : `Jump to ${barLabel}`
+              ? `${labels.jumpTo} ${barLabel} (${ref.chords.join(" → ")})`
+              : `${labels.jumpTo} ${barLabel}`
           }
           className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white font-mono text-[11px] font-semibold transition-colors cursor-pointer align-baseline"
         >
@@ -114,7 +116,8 @@ function renderInlineMarkdown(
 function renderSectionBody(
   body: string,
   citeMap: Map<string, CitationRef>,
-  onSeekToMeasure: (m: number, t: number) => void
+  onSeekToMeasure: (m: number, t: number) => void,
+  labels: { unverified: string; jumpTo: string }
 ) {
   const lines = body.split("\n");
   const blocks: React.ReactNode[] = [];
@@ -127,7 +130,7 @@ function renderSectionBody(
     blocks.push(
       <ul key={`ul-${keySeed}`} className="list-disc pl-5 space-y-2 text-sm leading-relaxed">
         {snapshot.map((item, k) => (
-          <li key={k}>{renderInlineMarkdown(item, citeMap, onSeekToMeasure)}</li>
+          <li key={k}>{renderInlineMarkdown(item, citeMap, onSeekToMeasure, labels)}</li>
         ))}
       </ul>
     );
@@ -150,13 +153,13 @@ function renderSectionBody(
           key={`bq-${idx}`}
           className="border-l-2 border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-2.5 rounded-r-lg text-sm italic text-[var(--ink)]"
         >
-          {renderInlineMarkdown(line.slice(2), citeMap, onSeekToMeasure)}
+          {renderInlineMarkdown(line.slice(2), citeMap, onSeekToMeasure, labels)}
         </blockquote>
       );
     } else {
       blocks.push(
         <p key={`p-${idx}`} className="text-sm leading-relaxed text-[var(--ink)]">
-          {renderInlineMarkdown(line, citeMap, onSeekToMeasure)}
+          {renderInlineMarkdown(line, citeMap, onSeekToMeasure, labels)}
         </p>
       );
     }
@@ -173,9 +176,11 @@ export default function EssayReader({
   onEssayUpdated,
   onSeekToMeasure,
 }: EssayReaderProps) {
+  const { lang, t } = useLanguage();
   const [depth, setDepth] = useState(essay?.depth || "intermediate");
   const [aiMode, setAiMode] = useState(defaultAiMode || "antigravity");
   const [excerptFormat, setExcerptFormat] = useState<NotationFormat>("jianpu");
+  const [essayLanguage, setEssayLanguage] = useState<Language>(essay?.language || lang);
   const [customFocus, setCustomFocus] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -205,6 +210,7 @@ export default function EssayReader({
         customFocus,
         aiMode,
         excerptFormat,
+        language: essayLanguage,
       });
       onEssayUpdated(updated);
     } catch (e) {
@@ -224,36 +230,41 @@ export default function EssayReader({
     }
   };
 
+  const inlineLabels = useMemo(
+    () => ({ unverified: t.unverifiedCitation, jumpTo: t.jumpTo }),
+    [t.unverifiedCitation, t.jumpTo]
+  );
+
   return (
     <div className="space-y-5">
       {/* Vocal Performance Summary Strip (shown automatically on vocal tracks) */}
       {analysis?.vocal_analysis.present && analysis.vocal_analysis.overall_summary && (
         <div className="studio-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <span className="text-xs text-[var(--ink-muted)]">Vocal Range</span>
+            <span className="text-xs text-[var(--ink-muted)]">{t.vocalRange}</span>
             <div className="font-mono text-lg font-semibold">
               {analysis.vocal_analysis.range?.low} – {analysis.vocal_analysis.range?.high}
             </div>
             <span className="text-xs text-[var(--ink-muted)]">
-              Tessitura {analysis.vocal_analysis.range?.tessitura}
+              {t.tessitura} {analysis.vocal_analysis.range?.tessitura}
             </span>
           </div>
           <div>
-            <span className="text-xs text-[var(--ink-muted)]">Intonation Accuracy</span>
+            <span className="text-xs text-[var(--ink-muted)]">{t.intonationAccuracy}</span>
             <div className="font-mono text-lg font-semibold text-[var(--sage)]">
               {Math.round(analysis.vocal_analysis.overall_summary.pitch_accuracy_score * 100)}%
             </div>
             <span className="text-xs text-[var(--ink-muted)]">
-              Avg Vibrato {analysis.vocal_analysis.overall_summary.vibrato_avg_rate_hz.toFixed(1)} Hz
+              {t.avgVibrato} {analysis.vocal_analysis.overall_summary.vibrato_avg_rate_hz.toFixed(1)} Hz
             </span>
           </div>
           <div>
-            <span className="text-xs text-[var(--ink-muted)]">Dynamic Range</span>
+            <span className="text-xs text-[var(--ink-muted)]">{t.dynamicRange}</span>
             <div className="font-mono text-lg font-semibold">
               {analysis.vocal_analysis.overall_summary.dynamic_range_db.toFixed(1)} dB
             </div>
             <span className="text-xs text-[var(--ink-muted)]">
-              Critic: {analysis.vocal_analysis.overall_summary.critic_backend}
+              {t.criticLabel}: {analysis.vocal_analysis.overall_summary.critic_backend}
             </span>
           </div>
         </div>
@@ -269,9 +280,9 @@ export default function EssayReader({
               onChange={(e) => setDepth(e.target.value)}
               className="studio-input px-3 py-1.5 text-xs"
             >
-              <option value="accessible">Depth: Accessible</option>
-              <option value="intermediate">Depth: Intermediate</option>
-              <option value="advanced">Depth: Conservatory / Advanced</option>
+              <option value="accessible">{t.depthAccessible}</option>
+              <option value="intermediate">{t.depthIntermediate}</option>
+              <option value="advanced">{t.depthAdvanced}</option>
             </select>
 
             <select
@@ -280,9 +291,19 @@ export default function EssayReader({
               onChange={(e) => setAiMode(e.target.value)}
               className="studio-input px-3 py-1.5 text-xs"
             >
-              <option value="antigravity">AI: Antigravity Plugin</option>
-              <option value="gemini">AI: Gemini API</option>
-              <option value="claude">AI: Claude API</option>
+              <option value="antigravity">{t.aiAntigravityShort}</option>
+              <option value="gemini">{t.aiGeminiShort}</option>
+              <option value="claude">{t.aiClaudeShort}</option>
+            </select>
+
+            <select
+              id="select-essay-language"
+              value={essayLanguage}
+              onChange={(e) => setEssayLanguage(e.target.value as Language)}
+              className="studio-input px-3 py-1.5 text-xs"
+            >
+              <option value="en">{t.essayLangEn}</option>
+              <option value="zh">{t.essayLangZh}</option>
             </select>
 
             <select
@@ -291,24 +312,24 @@ export default function EssayReader({
               onChange={(e) => void handleExcerptFormatChange(e.target.value as NotationFormat)}
               className="studio-input px-3 py-1.5 text-xs"
             >
-              <option value="jianpu">Excerpts: Jianpu (简谱)</option>
-              <option value="western">Excerpts: Western Staff</option>
-              <option value="guitar_tab">Excerpts: Guitar TAB</option>
+              <option value="jianpu">{t.excerptsJianpu}</option>
+              <option value="western">{t.excerptsWestern}</option>
+              <option value="guitar_tab">{t.excerptsGuitarTab}</option>
             </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <a
-              href={api.essayExportUrl(projectId, "print_html", excerptFormat)}
+              href={api.essayExportUrl(projectId, "print_html", excerptFormat, essay?.language || lang)}
               target="_blank"
               rel="noreferrer"
               className="studio-btn-secondary px-3 py-1.5 flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
-              PDF / Print
+              {t.printPdf}
             </a>
             <a
-              href={api.essayExportUrl(projectId, "markdown", excerptFormat)}
+              href={api.essayExportUrl(projectId, "markdown", excerptFormat, essay?.language || lang)}
               className="studio-btn-secondary px-3 py-1.5 flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
@@ -322,7 +343,7 @@ export default function EssayReader({
             id="input-essay-focus"
             value={customFocus}
             onChange={(e) => setCustomFocus(e.target.value)}
-            placeholder="Optional analytical focus (e.g., vocal belting & borrowed chords, or jazz guide tones)"
+            placeholder={t.essayFocusPlaceholder}
             className="studio-input flex-1 min-w-[220px] px-3 py-1.5 text-xs"
           />
           <button
@@ -333,7 +354,7 @@ export default function EssayReader({
             className="studio-btn-primary px-4 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            {busy ? "Generating…" : "Regenerate Essay"}
+            {busy ? t.generating : t.regenerateEssay}
           </button>
         </div>
 
@@ -349,16 +370,16 @@ export default function EssayReader({
               {essay.validation.invalid_count === 0 ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--sage-soft)] text-[var(--sage)] font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {essay.validation.valid_count}/{essay.validation.total_citations} bar citations verified
+                  {essay.validation.valid_count}/{essay.validation.total_citations} {t.barCitationsVerified}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--brass-soft)] text-[var(--brass)] font-medium">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  {essay.validation.valid_count}/{essay.validation.total_citations} verified ({essay.validation.invalid_count} flagged)
+                  {essay.validation.valid_count}/{essay.validation.total_citations} {t.verifiedLabel} ({essay.validation.invalid_count} {t.flaggedLabel})
                 </span>
               )}
               <span className="text-[var(--ink-muted)] font-mono">
-                {essay.provider} · {essay.excerpts.length} score excerpts
+                {essay.provider} · {essay.excerpts.length} {t.scoreExcerpts}
               </span>
             </div>
 
@@ -390,7 +411,7 @@ export default function EssayReader({
                   {sec.title}
                 </h2>
                 <div className="space-y-2.5">
-                  {renderSectionBody(sec.body_markdown, citeMap, onSeekToMeasure)}
+                  {renderSectionBody(sec.body_markdown, citeMap, onSeekToMeasure, inlineLabels)}
                 </div>
 
                 {excerpt && (
@@ -405,7 +426,7 @@ export default function EssayReader({
                         className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-mono cursor-pointer"
                       >
                         <Play className="w-3 h-3 fill-current" />
-                        Play excerpt ({fmtClock(excerpt.start_sec)})
+                        {t.playExcerpt} ({fmtClock(excerpt.start_sec)})
                       </button>
                     </div>
                     <div
@@ -421,7 +442,7 @@ export default function EssayReader({
         </article>
       ) : (
         <div className="studio-card p-6 text-sm text-[var(--ink-muted)]">
-          Essay will appear once analysis completes.
+          {t.essayWaiting}
         </div>
       )}
     </div>

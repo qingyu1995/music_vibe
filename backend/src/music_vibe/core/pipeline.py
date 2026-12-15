@@ -242,8 +242,13 @@ class PipelineOrchestrator:
             # Stage 3: Grounded Theory & Vocal Essay
             if workspace.load_essay() is None or "essay" in force_set or "theory" in force_set:
                 emit("essay", 0.85, f"Generating grounded essay via {self.llm_provider.provider_name}")
-                essay_md = await self.llm_provider.generate_essay(ir, profile)
-                workspace.save_essay(essay_md, depth="intermediate", provider=self.llm_provider.provider_name)
+                essay_md = await self.llm_provider.generate_essay(ir, profile, language=project.language)
+                workspace.save_essay(
+                    essay_md,
+                    depth="intermediate",
+                    provider=self.llm_provider.provider_name,
+                    language=project.language,
+                )
             else:
                 emit("essay", 0.85, "Loaded cached analysis essay")
 
@@ -251,7 +256,7 @@ class PipelineOrchestrator:
             existing_draft = workspace.load_storyboard()
             if existing_draft is None or "storyboard" in force_set or "theory" in force_set:
                 emit("storyboard", 0.95, "Building 4K visual storyboard & timeline draft")
-                draft: StoryboardDraft = build_initial_storyboard(ir, profile)
+                draft: StoryboardDraft = build_initial_storyboard(ir, profile, language=project.language)
                 if existing_draft is not None:
                     draft.video_config = existing_draft.video_config
                     draft.qa_comparisons = existing_draft.qa_comparisons

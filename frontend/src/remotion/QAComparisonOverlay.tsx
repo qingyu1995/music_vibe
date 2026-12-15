@@ -8,7 +8,9 @@ export const QAComparisonOverlay: React.FC<{
   localSec: number;
   phase: QAPlayPhase;
   theme: VideoThemePalette;
-}> = ({ qa, localSec, phase, theme }) => {
+  language?: "en" | "zh";
+}> = ({ qa, localSec, phase, theme, language = "en" }) => {
+  const isZh = language === "zh";
   const totalDur = Math.max(4.0, qa.duration_sec || 12.0);
   const pct = Math.min(100, Math.max(0, (localSec / totalDur) * 100));
   const isA = phase === "a";
@@ -56,13 +58,15 @@ export const QAComparisonOverlay: React.FC<{
                 letterSpacing: 0.8,
               }}
             >
-              PAUSE &amp; COMPARE · MEASURE {qa.anchor_measure}
+              {isZh
+                ? `暂停对比 · 第 ${qa.anchor_measure} 小节`
+                : `PAUSE & COMPARE · MEASURE ${qa.anchor_measure}`}
             </span>
             <span style={{ fontSize: 15, color: theme.inkMuted, fontFamily: "monospace" }}>
-              {phase === "intro" && "Setting up harmonic comparison…"}
-              {phase === "a" && "Playing Original (A)"}
-              {phase === "b" && "Playing Alternative (B)"}
-              {phase === "summary" && "Resuming main track…"}
+              {phase === "intro" && (isZh ? "正在准备和声对比…" : "Setting up harmonic comparison…")}
+              {phase === "a" && (isZh ? "正在播放原版 (A)" : "Playing Original (A)")}
+              {phase === "b" && (isZh ? "正在播放对比方案 (B)" : "Playing Alternative (B)")}
+              {phase === "summary" && (isZh ? "即将恢复主曲目播放…" : "Resuming main track…")}
             </span>
           </div>
           <span style={{ fontFamily: "monospace", fontSize: 15, color: theme.inkMuted }}>
@@ -77,11 +81,11 @@ export const QAComparisonOverlay: React.FC<{
               fontSize: 34,
               fontWeight: 700,
               color: theme.ink,
-              fontFamily: "Georgia, serif",
-              lineHeight: 1.2,
+              fontFamily: 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif',
+              lineHeight: 1.25,
             }}
           >
-            &ldquo;{qa.question}&rdquo;
+            {isZh ? `「${qa.question}」` : `“${qa.question}”`}
           </div>
           <p
             style={{
@@ -125,7 +129,7 @@ export const QAComparisonOverlay: React.FC<{
                     borderRadius: 999,
                   }}
                 >
-                  NOW PLAYING A
+                  {isZh ? "正在播放 A" : "NOW PLAYING A"}
                 </span>
               )}
             </div>
@@ -187,7 +191,7 @@ export const QAComparisonOverlay: React.FC<{
                     borderRadius: 999,
                   }}
                 >
-                  NOW PLAYING B
+                  {isZh ? "正在播放 B" : "NOW PLAYING B"}
                 </span>
               )}
             </div>

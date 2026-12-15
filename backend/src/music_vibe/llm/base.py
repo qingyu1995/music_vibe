@@ -40,6 +40,10 @@ def build_fact_pack(ir: MusicalIR, profile: GenreProfile) -> str:
     return json.dumps(payload, indent=2)
 
 
+def _contains_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
 @runtime_checkable
 class LLMProvider(Protocol):
     """Provider-agnostic interface for grounded theory essays and video draft Q&A."""
@@ -53,6 +57,7 @@ class LLMProvider(Protocol):
         *,
         depth: str = "intermediate",
         custom_focus: str | None = None,
+        language: str = "en",
     ) -> str:
         """Synthesize a grounded Markdown music theory & vocal analysis essay."""
 
@@ -63,6 +68,7 @@ class LLMProvider(Protocol):
         anchor_measure: int,
         question: str,
         alternative_chord: str | None = None,
+        language: str = "en",
     ) -> QAComparisonSegment:
         """Generate a Pause-and-Compare Q&A segment for the video timeline."""
 
@@ -85,6 +91,7 @@ class GroundedTemplateProvider:
         *,
         depth: str = "intermediate",
         custom_focus: str | None = None,
+        language: str = "en",
     ) -> str:
         from music_vibe.essay.rubrics import render_grounded_template_essay
 
@@ -94,6 +101,7 @@ class GroundedTemplateProvider:
             depth=depth,
             custom_focus=custom_focus,
             generator_name=self.provider_name,
+            language=language,
         )
 
     async def answer_draft_qa(
@@ -103,8 +111,12 @@ class GroundedTemplateProvider:
         anchor_measure: int,
         question: str,
         alternative_chord: str | None = None,
+        language: str = "en",
     ) -> QAComparisonSegment:
         from music_vibe.synth.voicings import describe_harmonic_contrast, parse_chord_symbol
+
+        is_zh = language.strip().lower().startswith("zh") or _contains_cjk(question)
+        effective_lang = "zh" if is_zh else "en"
 
         chord = next((c for c in ir.harmony if c.measure == anchor_measure), ir.harmony[0] if ir.harmony else None)
         orig_symbol = chord.symbol if chord else "C"
@@ -123,25 +135,39 @@ class GroundedTemplateProvider:
             alt_symbol = f"{ir.metadata.global_key.tonic}m7"
 
         _, alt_pcs, _ = parse_chord_symbol(alt_symbol)
-        contrast = describe_harmonic_contrast(orig_symbol, orig_pcs, alt_symbol, alt_pcs)
+        contrast = describe_harmonic_contrast(
+            orig_symbol, orig_pcs, alt_symbol, alt_pcs, language=effective_lang
+        )
         roman_note = f" ({chord.roman_numeral})" if chord and chord.roman_numeral else ""
+
+        if is_zh:
+            explanation = (
+                f"在第 {anchor_measure} 小节，{ir.metadata.global_key.label} 调性下的原版和弦 {orig_symbol}{roman_note} "
+                f"与替换方案 {alt_symbol} 会带来明显不同的色彩走向。{contrast} 请连续对比试听原版 (A) 与对比方案 (B)。"
+            )
+            orig_label = f"原版 (A): {orig_symbol}"
+            alt_label = f"对比方案 (B): {alt_symbol}"
+        else:
+            explanation = (
+                f"At measure {anchor_measure}, {orig_symbol}{roman_note} shapes the phrase in {ir.metadata.global_key.label} "
+                f"differently than {alt_symbol}. {contrast} Listen to Original (A) then Alternative (B) back-to-back."
+            )
+            orig_label = f"Original (A): {orig_symbol}"
+            alt_label = f"Alternative (B): {alt_symbol}"
 
         return QAComparisonSegment(
             id=f"qa_{uuid.uuid4().hex[:8]}",
             anchor_measure=anchor_measure,
             trigger_sec=trigger_sec,
             question=question,
-            explanation=(
-                f"At measure {anchor_measure}, {orig_symbol}{roman_note} shapes the phrase in {ir.metadata.global_key.label} "
-                f"differently than {alt_symbol}. {contrast} Listen to Original (A) then Alternative (B) back-to-back."
-            ),
+            explanation=explanation,
             original=QAComparisonOption(
-                label=f"Original (A): {orig_symbol}",
+                label=orig_label,
                 chord_symbol=orig_symbol,
                 pitch_classes=orig_pcs,
             ),
             alternative=QAComparisonOption(
-                label=f"Alternative (B): {alt_symbol}",
+                label=alt_label,
                 chord_symbol=alt_symbol,
                 pitch_classes=alt_pcs,
             ),

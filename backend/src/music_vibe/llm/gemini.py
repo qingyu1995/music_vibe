@@ -36,10 +36,11 @@ class GeminiProvider:
         *,
         depth: str = "intermediate",
         custom_focus: str | None = None,
+        language: str = "en",
     ) -> str:
         from music_vibe.essay.rubrics import build_essay_prompt
 
-        prompt = build_essay_prompt(ir, profile, depth=depth, custom_focus=custom_focus)
+        prompt = build_essay_prompt(ir, profile, depth=depth, custom_focus=custom_focus, language=language)
         client = self._get_client()
 
         def _call() -> str:
@@ -48,7 +49,7 @@ class GeminiProvider:
 
         text = await asyncio.to_thread(_call)
         return text.strip() or await GroundedTemplateProvider(self.provider_name).generate_essay(
-            ir, profile, depth=depth, custom_focus=custom_focus
+            ir, profile, depth=depth, custom_focus=custom_focus, language=language
         )
 
     async def answer_draft_qa(
@@ -58,13 +59,17 @@ class GeminiProvider:
         anchor_measure: int,
         question: str,
         alternative_chord: str | None = None,
+        language: str = "en",
     ) -> QAComparisonSegment:
+        is_zh = language.strip().lower().startswith("zh") or any("\u4e00" <= ch <= "\u9fff" for ch in question)
         chord = next((c for c in ir.harmony if c.measure == anchor_measure), ir.harmony[0] if ir.harmony else None)
         orig_symbol = chord.symbol if chord else "I"
         alt_symbol = alternative_chord or "V7"
         client = self._get_client()
+        lang_hint = "Write `explanation` in natural Simplified Chinese. " if is_zh else ""
         prompt = (
             "Return ONLY valid JSON with keys `explanation`, `alternative_chord`, and `alternative_pitch_classes` (list of note names). "
+            f"{lang_hint}"
             f"Context: Key={ir.metadata.global_key.label}, Measure={anchor_measure}, Original Chord={orig_symbol}. "
             f"User question: {question}"
         )
@@ -78,9 +83,14 @@ class GeminiProvider:
             data = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
         except (json.JSONDecodeError, ValueError, TypeError):
             return await GroundedTemplateProvider(self.provider_name).answer_draft_qa(
-                ir, anchor_measure=anchor_measure, question=question, alternative_chord=alternative_chord
+                ir,
+                anchor_measure=anchor_measure,
+                question=question,
+                alternative_chord=alternative_chord,
+                language="zh" if is_zh else language,
             )
 
+        resolved_alt = str(data.get("alternative_chord", alt_symbol))
         return QAComparisonSegment(
             id=f"qa_{uuid.uuid4().hex[:8]}",
             anchor_measure=anchor_measure,
@@ -88,13 +98,13 @@ class GeminiProvider:
             question=question,
             explanation=str(data.get("explanation", "")),
             original=QAComparisonOption(
-                label=f"Original (A): {orig_symbol}",
+                label=f"{'原版 (A)' if is_zh else 'Original (A)'}: {orig_symbol}",
                 chord_symbol=orig_symbol,
                 pitch_classes=chord.pitch_classes if chord else [],
             ),
             alternative=QAComparisonOption(
-                label=f"Alternative (B): {data.get('alternative_chord', alt_symbol)}",
-                chord_symbol=str(data.get("alternative_chord", alt_symbol)),
+                label=f"{'对比方案 (B)' if is_zh else 'Alternative (B)'}: {resolved_alt}",
+                chord_symbol=resolved_alt,
                 pitch_classes=list(data.get("alternative_pitch_classes", [])),
             ),
         )

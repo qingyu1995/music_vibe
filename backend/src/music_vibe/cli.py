@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import signal
 import subprocess
@@ -9,12 +10,14 @@ import sys
 from pathlib import Path
 
 import click
-import uvicorn
 
 from music_vibe import __version__
-from music_vibe.config import get_settings
-from music_vibe.mcp.server import main as run_mcp_main
-from music_vibe.profiles import default_profile_registry
+
+
+def _step_log(message: str) -> None:
+    """Print an immediately flushed startup log line so users see live progress."""
+    click.echo(f"[music-vibe] {message}")
+    sys.stdout.flush()
 
 
 def _find_frontend_dir() -> Path | None:
@@ -39,24 +42,52 @@ def main() -> None:
 @main.command()
 @click.option("--host", default=None, help="Backend bind host (default: 127.0.0.1).")
 @click.option("--port", default=None, type=int, help="Backend port (default: 8000).")
+@click.option("--language", type=click.Choice(["en", "zh"]), default=None, help="Default output language (en or zh).")
 @click.option("--backend-only", is_flag=True, help="Start only the FastAPI backend + embedded worker.")
 @click.option("--reload", is_flag=True, help="Enable auto-reload for backend development.")
-def start(host: str | None, port: int | None, backend_only: bool, reload: bool) -> None:
+def start(
+    host: str | None,
+    port: int | None,
+    language: str | None,
+    backend_only: bool,
+    reload: bool,
+) -> None:
     """Launch Music Vibe locally with a single command (SQLite + embedded worker + Web UI)."""
+    _step_log(f"Starting Music Vibe v{__version__}...")
+    _step_log("[1/4] Loading configuration...")
+
+    if host:
+        os.environ["MUSIC_VIBE_HOST"] = host
+    if port is not None:
+        os.environ["MUSIC_VIBE_PORT"] = str(port)
+    if language:
+        os.environ["MUSIC_VIBE_LANGUAGE"] = language
+    os.environ["MUSIC_VIBE_CLI_START"] = "1"
+
+    from music_vibe.config import get_settings
+
     settings = get_settings()
     bind_host = host or settings.host
     bind_port = port or settings.port
+    _step_log(
+        f"Configuration loaded (API: http://{bind_host}:{bind_port}, data: {settings.data_dir}, "
+        f"ai_mode: {settings.ai_mode}, language: {settings.language})"
+    )
 
     frontend_proc: subprocess.Popen[bytes] | None = None
     if not backend_only:
         frontend_dir = _find_frontend_dir()
         pkg_mgr = shutil.which("pnpm") or shutil.which("npm")
         if frontend_dir and pkg_mgr:
-            click.echo(f"Starting Web UI from {frontend_dir} via {Path(pkg_mgr).name}...")
+            _step_log(
+                f"[2/4] Starting Web UI from {frontend_dir} via {Path(pkg_mgr).name} ({settings.frontend_url})..."
+            )
             cmd = [pkg_mgr, "run", "dev"]
             frontend_proc = subprocess.Popen(cmd, cwd=str(frontend_dir))
         else:
-            click.echo("Frontend not found or pnpm/npm unavailable; starting backend only.")
+            _step_log("[2/4] Frontend not found or pnpm/npm unavailable; starting backend only.")
+    else:
+        _step_log("[2/4] Web UI skipped (--backend-only).")
 
     def _cleanup(_signum: int, _frame: object) -> None:
         if frontend_proc and frontend_proc.poll() is None:
@@ -66,10 +97,19 @@ def start(host: str | None, port: int | None, backend_only: bool, reload: bool) 
     signal.signal(signal.SIGINT, _cleanup)
     signal.signal(signal.SIGTERM, _cleanup)
 
-    click.echo(f"Music Vibe API running at http://{bind_host}:{bind_port} (data: {settings.data_dir})")
+    _step_log("[3/4] Initializing backend server (importing FastAPI, MIR, notation, and theory engines)...")
+    import uvicorn
+
+    app_target: object = "music_vibe.api.app:app"
+    if not reload:
+        from music_vibe.api.app import app as fastapi_app
+
+        app_target = fastapi_app
+
+    _step_log(f"[4/4] Launching Uvicorn ASGI server at http://{bind_host}:{bind_port}...")
     try:
         uvicorn.run(
-            "music_vibe.api.app:app",
+            app_target,  # type: ignore[arg-type]
             host=bind_host,
             port=bind_port,
             reload=reload,
@@ -82,6 +122,8 @@ def start(host: str | None, port: int | None, backend_only: bool, reload: bool) 
 @main.command()
 def profiles() -> None:
     """List registered genre profiles."""
+    from music_vibe.profiles import default_profile_registry
+
     for p in default_profile_registry.list_profiles():
         click.echo(
             f"- {p.id:12s} | {p.display_name} | grid={p.quantize_grid} "
@@ -92,6 +134,8 @@ def profiles() -> None:
 @main.command()
 def mcp() -> None:
     """Run the local stdio MCP server for Antigravity Plugin integration."""
+    from music_vibe.mcp.server import main as run_mcp_main
+
     run_mcp_main()
 
 

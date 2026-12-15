@@ -115,20 +115,25 @@ def render_sheet_music(
     raise ValueError(f"Unsupported notation format: {fmt}")
 
 
-def render_printable_html(ir: MusicalIR, result: SheetMusicResult) -> str:
+def render_printable_html(ir: MusicalIR, result: SheetMusicResult, *, language: str = "en") -> str:
     """Return a clean print-to-PDF HTML document embedding the vector SVG score."""
+    is_zh = language.strip().lower().startswith("zh")
     title = escape(ir.metadata.title)
     key_label = escape(ir.metadata.global_key.label)
     bpm = round(ir.metadata.bpm_global)
+    html_lang = "zh-CN" if is_zh else "en"
+    doc_title = f"{title} — {'乐谱' if is_zh else 'Sheet Music'} ({escape(result.format)})"
+    format_lbl = "谱面格式" if is_zh else "Format"
+    print_btn = "打印 / 保存 PDF" if is_zh else "Print / Save PDF"
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{html_lang}">
 <head>
   <meta charset="utf-8" />
-  <title>{title} — Sheet Music ({escape(result.format)})</title>
+  <title>{doc_title}</title>
   <style>
     @page {{ size: letter portrait; margin: 0.5in; }}
     body {{
-      font-family: Georgia, serif;
+      font-family: Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", "Microsoft YaHei", serif;
       color: #1b1917;
       background: #faf7f2;
       margin: 0;
@@ -147,7 +152,7 @@ def render_printable_html(ir: MusicalIR, result: SheetMusicResult) -> str:
       justify-content: space-between;
       align-items: center;
       margin-bottom: 16px;
-      font-family: system-ui, sans-serif;
+      font-family: system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
       font-size: 13px;
       color: #615a52;
     }}
@@ -170,8 +175,8 @@ def render_printable_html(ir: MusicalIR, result: SheetMusicResult) -> str:
 <body>
   <div class="sheet-page">
     <div class="toolbar">
-      <span><strong>{title}</strong> · {key_label} · {bpm} BPM · Format: {escape(result.format)}</span>
-      <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+      <span><strong>{title}</strong> · {key_label} · {bpm} BPM · {format_lbl}: {escape(result.format)}</span>
+      <button class="print-btn" onclick="window.print()">{print_btn}</button>
     </div>
     {result.svg}
   </div>
