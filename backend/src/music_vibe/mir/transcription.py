@@ -207,53 +207,24 @@ class MuScriptorTranscriptionRunner:
         measures: list[MeasureInfo],
         key: KeyInfo,
     ) -> list[TrackNotes]:
+        from music_vibe.mir.symbolic import (
+            _build_symbolic_timeline,
+            _extract_tempo_map,
+            _normalize_score,
+            parse_score_tracks,
+        )
+
         parsed = music21.converter.parse(str(musicxml_path))
-        tracks: list[TrackNotes] = []
-        for p_idx, part in enumerate(parsed.parts):
-            notes: list[NoteEvent] = []
-            inst = part.getInstrument()
-            inst_name = (inst.instrumentName or f"part_{p_idx + 1}").lower().replace(" ", "_")
-            role = "vocal" if "voice" in inst_name or "vocal" in inst_name else (
-                "guitar" if "guitar" in inst_name else ("bass" if "bass" in inst_name else "melody")
-            )
-            for n_idx, elem in enumerate(part.flatten().notes):
-                if not isinstance(elem, music21.note.Note):
-                    continue
-                midi_val = int(elem.pitch.midi)
-                offset_beats = float(elem.offset)
-                measure_num = int(elem.measureNumber) if elem.measureNumber is not None else int(offset_beats // 4) + 1
-                try:
-                    beat_pos = float(elem.beat)
-                except Exception:  # noqa: BLE001
-                    beat_pos = (offset_beats % 4.0) + 1.0
-                m_info = next((m for m in measures if m.number == measure_num), measures[-1] if measures else None)
-                start_sec = m_info.start_sec if m_info else 0.0
-                dur_beats = float(elem.quarterLength)
-                end_sec = start_sec + max(0.1, dur_beats * 0.5)
-                notes.append(
-                    NoteEvent(
-                        id=f"n_{p_idx}_{n_idx:04d}",
-                        midi=midi_val,
-                        pitch_name=midi_to_pitch_name(midi_val),
-                        jianpu=midi_to_jianpu(midi_val, key),
-                        guitar_tab=midi_to_guitar_tab(midi_val),
-                        measure=measure_num,
-                        beat=round(beat_pos, 2),
-                        duration_beats=round(dur_beats, 2),
-                        start_sec=round(start_sec, 3),
-                        end_sec=round(end_sec, 3),
-                    )
-                )
-            if notes:
-                tracks.append(
-                    TrackNotes(
-                        id=f"track_{p_idx + 1}",
-                        role=role,  # type: ignore[arg-type]
-                        instrument=inst_name,
-                        notes=notes,
-                    )
-                )
-        return tracks
+        score = _normalize_score(parsed)
+        tempo_map = _extract_tempo_map(score)
+        timeline, spans, _ = _build_symbolic_timeline(score, tempo_map)
+        return parse_score_tracks(
+            score,
+            spans,
+            tempo_map,
+            key,
+            beats_per_bar=timeline.beats_per_bar,
+        )
 
 
 class LightweightF0TranscriptionRunner:

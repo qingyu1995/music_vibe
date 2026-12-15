@@ -194,25 +194,50 @@ class PipelineOrchestrator:
             )
 
         try:
-            # Stage 1: Local Python MIR (cached in mir/raw_analysis.json)
+            # Stage 1: Symbolic Score Ingestion or Local Python MIR (cached in mir/raw_analysis.json)
             raw_ir = workspace.load_raw_ir()
             if raw_ir is None or "mir" in force_set:
+                score_path = workspace.get_score_path(project.score_filename)
                 audio_path = workspace.get_audio_path(project.audio_filename)
-                if audio_path is None:
-                    raise FileNotFoundError("Cannot run MIR stage without an uploaded audio file.")
-                emit("mir", 0.1, f"Running {self.mir_runner.name} for {profile.display_name}")
+                if score_path is None and audio_path is None:
+                    raise FileNotFoundError(
+                        "Cannot run analysis without an uploaded audio or symbolic score file."
+                    )
 
                 def mir_cb(substage: str, pct: float, msg: str) -> None:
                     emit(substage, round(0.1 + pct * 0.45, 2), msg)
 
-                raw_ir = await asyncio.to_thread(
-                    self.mir_runner.extract,
-                    audio_path,
-                    project.title,
-                    profile,
-                    workspace.root,
-                    mir_cb,
-                )
+                if score_path is not None:
+                    from music_vibe.mir.symbolic import extract_symbolic_ir
+
+                    mode_msg = (
+                        f"hybrid symbolic ({score_path.name}) + audio ({audio_path.name})"
+                        if audio_path is not None
+                        else f"symbolic score ({score_path.name})"
+                    )
+                    emit("mir", 0.1, f"Extracting {mode_msg} for {profile.display_name}")
+                    stem_backend = getattr(self.mir_runner, "stem_backend", "auto")
+                    raw_ir = await asyncio.to_thread(
+                        extract_symbolic_ir,
+                        score_path,
+                        project.title,
+                        profile,
+                        workspace.root,
+                        audio_path=audio_path,
+                        stem_backend=stem_backend,
+                        on_progress=mir_cb,
+                    )
+                else:
+                    assert audio_path is not None
+                    emit("mir", 0.1, f"Running {self.mir_runner.name} for {profile.display_name}")
+                    raw_ir = await asyncio.to_thread(
+                        self.mir_runner.extract,
+                        audio_path,
+                        project.title,
+                        profile,
+                        workspace.root,
+                        mir_cb,
+                    )
                 workspace.save_raw_ir(raw_ir)
                 gc.collect()
             else:

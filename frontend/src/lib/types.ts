@@ -27,6 +27,7 @@ export interface HealthInfo {
     muscriptor: boolean;
     basic_pitch: boolean;
   };
+  supported_symbolic_formats?: string[];
   max_concurrent_jobs: number;
   registered_profiles: string[];
   registered_analyzers: string[];
@@ -50,6 +51,7 @@ export interface ProjectRecord {
   id: string;
   title: string;
   audio_filename: string | null;
+  score_filename?: string | null;
   genre_profile: string;
   ai_mode: string;
   language?: "en" | "zh";

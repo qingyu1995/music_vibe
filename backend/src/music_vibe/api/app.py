@@ -52,10 +52,12 @@ from music_vibe.essay import (
 from music_vibe.llm import create_llm_provider
 from music_vibe.llm.vocal_critic import create_vocal_critic
 from music_vibe.mir import (
+    SYMBOLIC_EXTENSIONS,
     LocalPythonMIRRunner,
     is_basic_pitch_available,
     is_demucs_available,
     is_muscriptor_available,
+    is_symbolic_file,
 )
 from music_vibe.notation import (
     SheetMusicResult,
@@ -207,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "muscriptor": is_muscriptor_available(),
                 "basic_pitch": is_basic_pitch_available(),
             },
+            "supported_symbolic_formats": sorted(SYMBOLIC_EXTENSIONS),
             "max_concurrent_jobs": cfg.max_concurrent_jobs,
             "registered_profiles": [p.id for p in default_profile_registry.list_profiles()],
             "registered_analyzers": default_analyzer_registry.list_passes(),
@@ -223,6 +226,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/projects", response_model=ProjectRecord, status_code=201)
     async def create_project(
         file: Annotated[UploadFile, File(...)],
+        score_file: Annotated[UploadFile | None, File()] = None,
+        audio_file: Annotated[UploadFile | None, File()] = None,
         title: Annotated[str | None, Form()] = None,
         genre_profile: Annotated[str, Form()] = "modern_pop",
         ai_mode: Annotated[str | None, Form()] = None,
@@ -232,22 +237,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not default_profile_registry.has(genre_profile):
             raise HTTPException(status_code=400, detail=f"Unknown genre profile: {genre_profile}")
 
-        filename = Path(file.filename or "audio.wav").name
-        project_title = (title or Path(filename).stem).strip() or "Untitled Track"
+        primary_name = Path(file.filename or "audio.wav").name
+        primary_bytes = await file.read()
+        if not primary_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+        project_title = (title or Path(primary_name).stem).strip() or "Untitled Track"
         project_id = f"proj_{uuid.uuid4().hex[:10]}"
         resolved_lang = _normalize_lang(language, cfg.language)
 
-        content = await file.read()
-        if not content:
-            raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
-
         ws = orchestrator.workspace_for(project_id)
-        ws.save_audio(filename, content)
+        saved_audio_name: str | None = None
+        saved_score_name: str | None = None
+
+        if is_symbolic_file(primary_name):
+            ws.save_score(primary_name, primary_bytes)
+            saved_score_name = primary_name
+        else:
+            ws.save_audio(primary_name, primary_bytes)
+            saved_audio_name = primary_name
+
+        if score_file is not None:
+            score_name = Path(score_file.filename or "score.musicxml").name
+            if not is_symbolic_file(score_name):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsupported symbolic score format '{Path(score_name).suffix}'. "
+                    f"Supported: {', '.join(sorted(SYMBOLIC_EXTENSIONS))}",
+                )
+            score_bytes = await score_file.read()
+            if not score_bytes:
+                raise HTTPException(status_code=400, detail="Uploaded score_file is empty.")
+            ws.save_score(score_name, score_bytes)
+            saved_score_name = score_name
+
+        if audio_file is not None:
+            audio_name = Path(audio_file.filename or "audio.wav").name
+            audio_bytes = await audio_file.read()
+            if not audio_bytes:
+                raise HTTPException(status_code=400, detail="Uploaded audio_file is empty.")
+            ws.save_audio(audio_name, audio_bytes)
+            saved_audio_name = audio_name
 
         record = db.create_project(
             project_id=project_id,
             title=project_title,
-            audio_filename=filename,
+            audio_filename=saved_audio_name,
+            score_filename=saved_score_name,
             genre_profile=genre_profile,
             ai_mode=ai_mode or cfg.ai_mode,
             language=resolved_lang,
@@ -259,6 +295,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if updated:
                 return updated
         return record
+
+    @app.post("/api/projects/{project_id}/score", response_model=ProjectRecord)
+    async def attach_project_score(
+        project_id: str,
+        file: Annotated[UploadFile, File(...)],
+        reanalyze: Annotated[bool, Form()] = True,
+    ) -> ProjectRecord:
+        """Attach or replace a MusicXML/MXL/MIDI score on an existing project (e.g. MuScriptor export)."""
+        record = db.get_project(project_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        score_name = Path(file.filename or "score.musicxml").name
+        if not is_symbolic_file(score_name):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported symbolic score format '{Path(score_name).suffix}'. "
+                f"Supported: {', '.join(sorted(SYMBOLIC_EXTENSIONS))}",
+            )
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Uploaded symbolic score file is empty.")
+
+        ws = orchestrator.workspace_for(project_id)
+        ws.save_score(score_name, content)
+        ws.clear_notation_cache()
+        updated = db.update_project(project_id, score_filename=score_name)
+        assert updated is not None
+        if reanalyze:
+            await orchestrator.enqueue_analysis(project_id, force_stages=("mir", "theory", "essay", "storyboard"))
+            refreshed = db.get_project(project_id)
+            if refreshed is not None:
+                return refreshed
+        return updated
 
     @app.post("/api/projects/import", response_model=ProjectRecord, status_code=201)
     async def import_project_bundle(file: Annotated[UploadFile, File(...)]) -> ProjectRecord:
@@ -281,6 +350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             project_id=project_id,
             title=manifest.title,
             audio_filename=manifest.audio_filename,
+            score_filename=manifest.score_filename,
             genre_profile=profile_id,
             ai_mode=manifest.ai_mode,
             language=_normalize_lang(manifest.language, cfg.language),

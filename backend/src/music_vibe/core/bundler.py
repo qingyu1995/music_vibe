@@ -25,6 +25,7 @@ class BundleManifest(BaseModel):
     exported_at: str
     title: str
     audio_filename: str | None = None
+    score_filename: str | None = None
     genre_profile: str = "modern_pop"
     ai_mode: str = "antigravity"
     language: str = "en"
@@ -65,6 +66,7 @@ def export_bundle_bytes(
             exported_at=datetime.now(UTC).isoformat(),
             title=project.title,
             audio_filename=project.audio_filename if include_audio else None,
+            score_filename=project.score_filename,
             genre_profile=project.genre_profile,
             ai_mode=project.ai_mode,
             language=project.language,
