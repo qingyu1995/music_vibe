@@ -859,7 +859,7 @@ export const PianoRollVoiceLeadingStage: React.FC<{
     yTop: number;
     isCurrent: boolean;
   }> = [];
-  for (const motif of (ir.motifs ?? []).slice(0, 2)) {
+  for (const [mIdx, motif] of (ir.motifs ?? []).slice(0, 2).entries()) {
     const shortId = motif.label.split("(")[0].trim();
     for (const occ of motif.occurrences) {
       if (occ.end_sec < musicSec - windowBefore || occ.start_sec > musicSec + windowAfter) continue;
@@ -869,12 +869,18 @@ export const PianoRollVoiceLeadingStage: React.FC<{
       const topMidi = notesInOcc.length ? Math.max(...notesInOcc.map((n) => n.midi)) : maxMidi - 4;
       const varTxt = isZh ? (MOTIF_VAR_ZH[occ.variation] ?? occ.variation) : occ.variation;
       const octTxt = occ.transpose_semitones === 12 ? " +8度!" : occ.transpose_semitones === -12 ? " -8度" : "";
+      const x1 = timeToX(occ.start_sec);
+      const x2 = timeToX(occ.end_sec);
+      const baseY = Math.max(topPad + 38, midiToY(topMidi) - 34);
+      const overlapsPrev = visibleMotifs.some(
+        (prev) => x1 < prev.x2 + 12 && x2 > prev.x1 - 12 && Math.abs(prev.yTop - baseY) < 42
+      );
       visibleMotifs.push({
         key: `${motif.id}_${occ.start_sec.toFixed(2)}`,
         label: `${shortId} · ${varTxt}${octTxt}`,
-        x1: timeToX(occ.start_sec),
-        x2: timeToX(occ.end_sec),
-        yTop: Math.max(topPad + 6, midiToY(topMidi) - 24),
+        x1,
+        x2,
+        yTop: overlapsPrev ? Math.max(topPad + 36, baseY - 46 - mIdx * 4) : baseY,
         isCurrent: musicSec >= occ.start_sec && musicSec <= occ.end_sec,
       });
     }
@@ -1212,34 +1218,40 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             );
           })}
 
-          {/* Animated Motif Brackets (from Step 4 `ir.motifs`) */}
+          {/* Animated Motif Brackets (Enlarged 21px Bold for Effortless Video Readability) */}
           {visibleMotifs.map((mb) => {
-            const w = Math.max(48, mb.x2 - mb.x1);
+            const w = Math.max(64, mb.x2 - mb.x1);
+            // Measure approximate pill width accounting for wider CJK glyphs vs ASCII
+            let approxTextW = 0;
+            for (const ch of mb.label) {
+              approxTextW += ch.charCodeAt(0) > 255 ? 22 : 12.5;
+            }
+            const pillW = Math.max(176, Math.round(approxTextW + 36));
             return (
-              <g key={mb.key} opacity={mb.isCurrent ? 1 : 0.78}>
+              <g key={mb.key} opacity={mb.isCurrent ? 1 : 0.86}>
                 <path
-                  d={`M ${mb.x1.toFixed(1)} ${(mb.yTop + 8).toFixed(1)} L ${mb.x1.toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${(mb.yTop + 8).toFixed(1)}`}
+                  d={`M ${mb.x1.toFixed(1)} ${(mb.yTop + 12).toFixed(1)} L ${mb.x1.toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${(mb.yTop + 12).toFixed(1)}`}
                   fill="none"
                   stroke={mb.isCurrent ? "#FDE047" : theme.accent}
-                  strokeWidth={mb.isCurrent ? 2.6 : 1.8}
+                  strokeWidth={mb.isCurrent ? 3.5 : 2.2}
                 />
                 <rect
                   x={mb.x1 + 6}
-                  y={mb.yTop - 27}
-                  width={Math.max(124, mb.label.length * 13 + 26)}
-                  height={25}
-                  rx={7}
-                  fill={mb.isCurrent ? theme.accent : theme.surfaceWarm}
-                  stroke={theme.accent}
-                  strokeWidth={1.3}
+                  y={mb.yTop - 38}
+                  width={pillW}
+                  height={36}
+                  rx={10}
+                  fill={mb.isCurrent ? theme.accent : "rgba(21, 27, 42, 0.94)"}
+                  stroke={mb.isCurrent ? "#FDE047" : theme.accent}
+                  strokeWidth={mb.isCurrent ? 2.4 : 1.8}
                 />
                 <text
-                  x={mb.x1 + 16}
-                  y={mb.yTop - 9}
-                  fontSize={15}
-                  fontWeight={800}
+                  x={mb.x1 + 22}
+                  y={mb.yTop - 13}
+                  fontSize={21}
+                  fontWeight={900}
                   fontFamily={SANS_FONT}
-                  fill={mb.isCurrent ? "#0B0E14" : theme.accent}
+                  fill={mb.isCurrent ? "#0B0E14" : "#FDE047"}
                 >
                   {mb.label}
                 </text>
