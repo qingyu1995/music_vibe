@@ -30,6 +30,8 @@ RNB_NEOSOUL_PROFILE = GenreProfile(
         "neosoul_voicing",
         "progression_pattern",
         "melodic_contour",
+        "motif_detection",
+        "form_phrase",
         "arrangement",
         "vocal_performance",
     ),

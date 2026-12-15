@@ -29,6 +29,8 @@ JAZZ_PROFILE = GenreProfile(
         "jazz_harmony",
         "progression_pattern",
         "melodic_contour",
+        "motif_detection",
+        "form_phrase",
         "arrangement",
         "vocal_performance",
     ),

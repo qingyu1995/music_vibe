@@ -48,6 +48,10 @@ _FINDING_TITLE_ZH: dict[str, str] = {
     "arrangement_climax": "编曲高潮",
     "comping_pattern_shift": "伴奏织体变化",
     "register_stratification": "声部音域分层",
+    "form_architecture": "曲式结构",
+    "phrase_structure": "乐句结构",
+    "melodic_motif": "旋律动机",
+    "melodic_sequence": "旋律模进",
 }
 
 _VOCAL_TECH_ZH: dict[str, str] = {

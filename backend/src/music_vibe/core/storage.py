@@ -153,7 +153,10 @@ class ProjectWorkspace:
             content = status.model_dump_json(indent=2)
         else:
             content = json.dumps(status, indent=2)
-        (self.video_dir / "render_status.json").write_text(content, encoding="utf-8")
+        dest = self.video_dir / "render_status.json"
+        tmp = self.video_dir / f".render_status.{id(status)}.tmp"
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(dest)
 
     def load_render_status(self) -> dict | None:
         p = self.video_dir / "render_status.json"

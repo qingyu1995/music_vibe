@@ -29,6 +29,8 @@ MODERN_POP_PROFILE = GenreProfile(
         "modal_interchange",
         "progression_pattern",
         "melodic_contour",
+        "motif_detection",
+        "form_phrase",
         "arrangement",
         "vocal_performance",
     ),

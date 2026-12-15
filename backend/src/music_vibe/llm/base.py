@@ -35,6 +35,7 @@ def build_fact_pack(ir: MusicalIR, profile: GenreProfile) -> str:
         "has_vocals": ir.vocal_analysis.present,
         "sections": [s.model_dump() for s in ir.sections],
         "progressions": [p.model_dump() for p in ir.progressions],
+        "motifs": [m.model_dump() for m in ir.motifs],
         "harmony": [
             {
                 "measure": c.measure,

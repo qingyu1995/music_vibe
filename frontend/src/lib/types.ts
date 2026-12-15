@@ -108,6 +108,8 @@ export interface ProgressionInfo {
   measure_range: [number, number];
   roman_sequence: string[];
   chord_ids: string[];
+  loop_count?: number;
+  pattern_length?: number | null;
 }
 
 export interface SectionInfo {
@@ -118,6 +120,27 @@ export interface SectionInfo {
   start_sec: number;
   end_sec: number;
   recommended_visual_focus: VisualFocusMode;
+  form_letter?: string;
+  phrase_structure?: string | null;
+  cadence_type?: string | null;
+  repeats_section_id?: string | null;
+}
+
+export interface MotifOccurrence {
+  measure_range: [number, number];
+  start_sec: number;
+  end_sec: number;
+  variation: "exact" | "transposed" | "sequence" | "inversion" | "rhythmic_variation";
+  transpose_semitones: number;
+}
+
+export interface MotifInfo {
+  id: string;
+  label: string;
+  intervals: number[];
+  rhythm_ratios: number[];
+  pitch_names: string[];
+  occurrences: MotifOccurrence[];
 }
 
 export interface NoteEvent {
@@ -211,6 +234,7 @@ export interface MusicalIR {
   key_regions?: KeyRegion[];
   sections: SectionInfo[];
   progressions: ProgressionInfo[];
+  motifs?: MotifInfo[];
   harmony: ChordEvent[];
   tracks: Array<{ id: string; role: string; instrument: string; notes: NoteEvent[] }>;
   vocal_analysis: VocalAnalysis;

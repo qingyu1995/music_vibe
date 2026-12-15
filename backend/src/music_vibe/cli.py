@@ -226,6 +226,14 @@ def analyze(
             click.echo(f"Arrangement:  [{ir.arrangement.source}] roles={', '.join(ir.arrangement.detected_roles)}")
             if arc:
                 click.echo(f"Energy Arc:   {arc}")
+        if any(s.form_letter for s in ir.sections):
+            form_str = " -> ".join(
+                f"{s.form_letter}({s.cadence_type})" if s.cadence_type else s.form_letter
+                for s in ir.sections
+            )
+            click.echo(f"Form:         {form_str}")
+        if ir.motifs:
+            click.echo(f"Motifs:       {', '.join(f'{m.label} x{len(m.occurrences)}' for m in ir.motifs[:3])}")
         click.echo(f"Findings:     {len(ir.theory_findings)}")
 
     if output_dir is not None:

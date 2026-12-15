@@ -99,6 +99,11 @@ class SectionInfo(BaseModel):
     start_sec: float
     end_sec: float
     recommended_visual_focus: VisualFocusMode = "melody_contour"
+    # Repetition-based form letter ("A", "A'", "B", "C"), phrase shape, and closing cadence
+    form_letter: str = ""
+    phrase_structure: str | None = None
+    cadence_type: str | None = None
+    repeats_section_id: str | None = None
 
 
 class ProgressionInfo(BaseModel):
@@ -107,6 +112,8 @@ class ProgressionInfo(BaseModel):
     measure_range: tuple[int, int]
     roman_sequence: list[str] = Field(default_factory=list)
     chord_ids: list[str] = Field(default_factory=list)
+    loop_count: int = Field(default=1, ge=1)
+    pattern_length: int | None = None
 
 
 class ChordEvent(BaseModel):
@@ -243,6 +250,27 @@ class ArrangementAnalysis(BaseModel):
     energy_arc: list[float] = Field(default_factory=list)
 
 
+class MotifOccurrence(BaseModel):
+    """One occurrence of a recurring melodic motif (exact, transposed, sequential, or inverted)."""
+
+    measure_range: tuple[int, int]
+    start_sec: float
+    end_sec: float
+    variation: Literal["exact", "transposed", "sequence", "inversion", "rhythmic_variation"] = "exact"
+    transpose_semitones: int = 0
+
+
+class MotifInfo(BaseModel):
+    """A recurring melodic cell detected in the lead line."""
+
+    id: str
+    label: str
+    intervals: list[int] = Field(default_factory=list)
+    rhythm_ratios: list[float] = Field(default_factory=list)
+    pitch_names: list[str] = Field(default_factory=list)
+    occurrences: list[MotifOccurrence] = Field(default_factory=list)
+
+
 class TheoryFinding(BaseModel):
     id: str
     category: Literal["harmony", "melody", "rhythm", "form", "vocal", "arrangement"]
@@ -263,6 +291,7 @@ class MusicalIR(BaseModel):
     timeline: Timeline = Field(default_factory=Timeline)
     sections: list[SectionInfo] = Field(default_factory=list)
     progressions: list[ProgressionInfo] = Field(default_factory=list)
+    motifs: list[MotifInfo] = Field(default_factory=list)
     tracks: list[TrackNotes] = Field(default_factory=list)
     harmony: list[ChordEvent] = Field(default_factory=list)
     key_regions: list[KeyRegion] = Field(default_factory=list)
