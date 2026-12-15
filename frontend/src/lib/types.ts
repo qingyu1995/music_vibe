@@ -143,6 +143,23 @@ export interface MotifInfo {
   occurrences: MotifOccurrence[];
 }
 
+export interface BeatEvent {
+  index: number;
+  time_sec: number;
+  measure: number;
+  beat_in_measure: number;
+  is_downbeat: boolean;
+}
+
+export interface MeasureInfo {
+  number: number;
+  start_sec: number;
+  end_sec: number;
+  time_signature?: string;
+  key?: string;
+  is_pickup?: boolean;
+}
+
 export interface NoteEvent {
   id: string;
   midi: number;
@@ -154,6 +171,15 @@ export interface NoteEvent {
   duration_beats: number;
   start_sec: number;
   end_sec: number;
+  chord_relation?: string | null;
+  lyric?: string | null;
+}
+
+export interface TrackNotes {
+  id: string;
+  role: string;
+  instrument: string;
+  notes: NoteEvent[];
 }
 
 export interface VocalAnalysis {
@@ -226,6 +252,8 @@ export interface MusicalIR {
     global_key: { tonic: string; mode: string; confidence?: number | null };
   };
   timeline?: {
+    beats?: BeatEvent[];
+    measures?: MeasureInfo[];
     beats_per_bar?: number;
     pickup_beats?: number;
     meter_confidence?: number | null;
@@ -236,7 +264,7 @@ export interface MusicalIR {
   progressions: ProgressionInfo[];
   motifs?: MotifInfo[];
   harmony: ChordEvent[];
-  tracks: Array<{ id: string; role: string; instrument: string; notes: NoteEvent[] }>;
+  tracks: TrackNotes[];
   vocal_analysis: VocalAnalysis;
   arrangement?: ArrangementAnalysis;
   theory_findings: Array<{
@@ -251,6 +279,12 @@ export interface MusicalIR {
   }>;
 }
 
+export type SceneLayoutMode =
+  | "piano_roll_spotlight"
+  | "arrangement_daw"
+  | "score_spotlight"
+  | "studio_split";
+
 export interface SceneSegment {
   id: string;
   section_id: string | null;
@@ -261,6 +295,7 @@ export interface SceneSegment {
   end_sec: number;
   notation_mode: NotationFormat;
   visual_focus: VisualFocusMode;
+  layout_mode?: SceneLayoutMode;
   progression_label: string | null;
 }
 
@@ -272,6 +307,7 @@ export interface CalloutItem {
   category: string;
   title: string;
   body: string;
+  badge?: string | null;
   highlight_measures: number[];
 }
 
@@ -311,6 +347,10 @@ export interface StoryboardDraft {
     show_roman_numerals: boolean;
     show_chord_scales: boolean;
     show_vocal_hud: boolean;
+    intro_duration_sec?: number;
+    outro_duration_sec?: number;
+    hook_tagline?: string | null;
+    takeaways?: string[];
   };
   scenes: SceneSegment[];
   callouts: CalloutItem[];

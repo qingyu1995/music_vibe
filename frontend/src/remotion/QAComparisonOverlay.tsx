@@ -1,7 +1,77 @@
 import React from "react";
-import type { QAComparisonSegment } from "../lib/types";
+import { interpolate, spring, useVideoConfig } from "remotion";
+import type { QAComparisonOption, QAComparisonSegment } from "../lib/types";
 import type { QAPlayPhase, VideoThemePalette } from "./timeline";
-import { VirtualPianoKeyboard } from "./visualizers";
+import { LiveGlowKeyboard } from "./CinematicScenes";
+
+const STYLE_TAG_ZH: Record<string, string> = {
+  open_spread: "开放排布",
+  shell: "爵士壳式",
+  quartal: "四度叠置",
+  power: "强力和弦",
+  arpeggio: "分解琶音",
+  whole_note: "全音符低音",
+  half_note: "二分低音",
+  walking: "步行低音",
+  octave_pulse: "八度脉冲",
+  pedal: "持续低音",
+  syncopated: "切分低音",
+  none: "无贝斯",
+  sustained_pad: "长音铺底",
+  bossa: "波萨律动",
+  jazz_swing: "摇摆律动",
+  arpeggio_8th: "八分分解",
+  staccato_chop: "切分短音",
+  bass_and_melody: "低音+旋律留白",
+  chords_only: "纯和弦声部",
+  no_melody: "纯伴奏",
+};
+
+function optionBadges(opt: QAComparisonOption, isZh: boolean): string[] {
+  const out: string[] = [];
+  if (opt.voicing_style && opt.voicing_style !== "default") {
+    out.push(isZh ? (STYLE_TAG_ZH[opt.voicing_style] ?? opt.voicing_style) : `voicing: ${opt.voicing_style}`);
+  }
+  if (opt.bass_pattern && opt.bass_pattern !== "default") {
+    out.push(isZh ? (STYLE_TAG_ZH[opt.bass_pattern] ?? opt.bass_pattern) : `bass: ${opt.bass_pattern}`);
+  }
+  if (opt.rhythm_style && opt.rhythm_style !== "default") {
+    out.push(isZh ? (STYLE_TAG_ZH[opt.rhythm_style] ?? opt.rhythm_style) : `rhythm: ${opt.rhythm_style}`);
+  }
+  if (opt.arrangement_mode && opt.arrangement_mode !== "default") {
+    out.push(isZh ? (STYLE_TAG_ZH[opt.arrangement_mode] ?? opt.arrangement_mode) : opt.arrangement_mode);
+  }
+  if (opt.pedal_bass) {
+    out.push(isZh ? `持续低音 ${opt.pedal_bass}` : `pedal ${opt.pedal_bass}`);
+  }
+  return out;
+}
+
+const MiniEqualizer: React.FC<{ active: boolean; localSec: number; color: string }> = ({
+  active,
+  localSec,
+  color,
+}) => {
+  if (!active) return null;
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 18 }}>
+      {[0, 1, 2, 3, 4].map((i) => {
+        const h = 5 + Math.abs(Math.sin(localSec * 11 + i * 1.45)) * 13;
+        return (
+          <div
+            key={`eq_${i}`}
+            style={{
+              width: 3.5,
+              height: h,
+              borderRadius: 2,
+              backgroundColor: color,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
 
 export const QAComparisonOverlay: React.FC<{
   qa: QAComparisonSegment;
@@ -10,37 +80,56 @@ export const QAComparisonOverlay: React.FC<{
   theme: VideoThemePalette;
   language?: "en" | "zh";
 }> = ({ qa, localSec, phase, theme, language = "en" }) => {
+  const { fps } = useVideoConfig();
   const isZh = language === "zh";
   const totalDur = Math.max(4.0, qa.duration_sec || 12.0);
   const pct = Math.min(100, Math.max(0, (localSec / totalDur) * 100));
   const isA = phase === "a";
   const isB = phase === "b";
 
+  const enterSpr = spring({
+    frame: Math.round(localSec * fps),
+    fps,
+    config: { damping: 16, stiffness: 150 },
+  });
+  const exitOp = interpolate(localSec, [Math.max(0.5, totalDur - 0.45), totalDur], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const modalScale = interpolate(enterSpr, [0, 1], [0.94, 1]);
+  const modalOpacity = Math.min(enterSpr, exitOp);
+
+  const badgesA = optionBadges(qa.original, isZh);
+  const badgesB = optionBadges(qa.alternative, isZh);
+
   return (
     <div
       style={{
         position: "absolute",
         inset: 0,
-        backgroundColor: "rgba(24, 21, 18, 0.86)",
+        backgroundColor: "rgba(6, 9, 15, 0.88)",
+        backdropFilter: "blur(12px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         padding: 64,
         zIndex: 40,
+        opacity: modalOpacity,
       }}
     >
       <div
         style={{
           width: "100%",
-          maxWidth: 1620,
+          maxWidth: 1640,
           backgroundColor: theme.surface,
-          borderRadius: 24,
+          borderRadius: 26,
           border: `2px solid ${theme.border}`,
-          padding: "42px 48px",
+          padding: "40px 48px",
           display: "flex",
           flexDirection: "column",
-          gap: 28,
-          boxShadow: "0 24px 64px rgba(0,0,0,0.35)",
+          gap: 26,
+          transform: `scale(${modalScale.toFixed(4)})`,
+          boxShadow: "0 28px 80px rgba(0, 0, 0, 0.65)",
         }}
       >
         {/* Header */}
@@ -49,23 +138,23 @@ export const QAComparisonOverlay: React.FC<{
             <span
               style={{
                 backgroundColor: theme.accent,
-                color: "#FFFFFF",
+                color: "#0B0E14",
                 fontFamily: "monospace",
-                fontWeight: 700,
-                fontSize: 15,
+                fontWeight: 900,
+                fontSize: 14,
                 padding: "6px 14px",
                 borderRadius: 999,
                 letterSpacing: 0.8,
               }}
             >
               {isZh
-                ? `暂停对比 · 第 ${qa.anchor_measure} 小节`
-                : `PAUSE & COMPARE · MEASURE ${qa.anchor_measure}`}
+                ? `暂停对比 A/B · 第 ${qa.anchor_measure} 小节`
+                : `PAUSE & COMPARE A/B · MEASURE ${qa.anchor_measure}`}
             </span>
             <span style={{ fontSize: 15, color: theme.inkMuted, fontFamily: "monospace" }}>
-              {phase === "intro" && (isZh ? "正在准备和声对比…" : "Setting up harmonic comparison…")}
-              {phase === "a" && (isZh ? "正在播放原版 (A)" : "Playing Original (A)")}
-              {phase === "b" && (isZh ? "正在播放对比方案 (B)" : "Playing Alternative (B)")}
+              {phase === "intro" && (isZh ? "准备和声对比…" : "Setting up comparison…")}
+              {phase === "a" && (isZh ? "正在试听原版 (A)" : "Listening to Original (A)")}
+              {phase === "b" && (isZh ? "正在试听对比方案 (B)" : "Listening to Alternative (B)")}
               {phase === "summary" && (isZh ? "即将恢复主曲目播放…" : "Resuming main track…")}
             </span>
           </div>
@@ -78,11 +167,11 @@ export const QAComparisonOverlay: React.FC<{
         <div>
           <div
             style={{
-              fontSize: 34,
-              fontWeight: 700,
+              fontSize: 32,
+              fontWeight: 800,
               color: theme.ink,
               fontFamily: 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif',
-              lineHeight: 1.25,
+              lineHeight: 1.28,
             }}
           >
             {isZh ? `「${qa.question}」` : `“${qa.question}”`}
@@ -90,8 +179,8 @@ export const QAComparisonOverlay: React.FC<{
           <p
             style={{
               marginTop: 12,
-              fontSize: 20,
-              lineHeight: 1.5,
+              fontSize: 19,
+              lineHeight: 1.52,
               color: theme.inkMuted,
             }}
           >
@@ -104,52 +193,54 @@ export const QAComparisonOverlay: React.FC<{
           {/* Option A */}
           <div
             style={{
-              borderRadius: 18,
+              borderRadius: 20,
               padding: 24,
               backgroundColor: isA ? theme.accentSoft : theme.surfaceWarm,
-              border: `3px solid ${isA ? theme.accent : theme.border}`,
+              border: `2.5px solid ${isA ? theme.accent : theme.border}`,
+              boxShadow: isA ? `0 0 36px ${theme.accent}35` : "none",
+              transform: `scale(${isA ? 1.015 : 0.99})`,
               display: "flex",
               flexDirection: "column",
               gap: 16,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 24, fontWeight: 700, fontFamily: "monospace", color: theme.ink }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <span style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", color: theme.ink }}>
                 {qa.original.label}
               </span>
-              {isA && (
-                <span
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    fontFamily: "monospace",
-                    backgroundColor: theme.accent,
-                    color: "#FFFFFF",
-                    padding: "4px 12px",
-                    borderRadius: 999,
-                  }}
-                >
-                  {isZh ? "正在播放 A" : "NOW PLAYING A"}
-                </span>
-              )}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <MiniEqualizer active={isA} localSec={localSec} color={theme.accent} />
+                {isA && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 900,
+                      fontFamily: "monospace",
+                      backgroundColor: theme.accent,
+                      color: "#0B0E14",
+                      padding: "4px 12px",
+                      borderRadius: 999,
+                    }}
+                  >
+                    {isZh ? "播放中 A" : "PLAYING A"}
+                  </span>
+                )}
+              </div>
             </div>
-            <VirtualPianoKeyboard
-              pitchClasses={qa.original.pitch_classes}
-              root={qa.original.pitch_classes[0]}
-              accentColor={theme.sage}
-              rootColor={theme.accent}
-              inkColor={theme.ink}
-              borderColor={theme.border}
-              height={138}
+            <LiveGlowKeyboard
+              chordPcs={qa.original.pitch_classes}
+              chordRoot={qa.original.pitch_classes[0]}
+              theme={theme}
+              height={128}
             />
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {qa.original.pitch_classes.map((pc) => (
                 <span
                   key={`a_${pc}`}
                   style={{
                     fontSize: 14,
                     fontFamily: "monospace",
-                    fontWeight: 700,
+                    fontWeight: 800,
                     padding: "4px 10px",
                     borderRadius: 8,
                     backgroundColor: theme.surface,
@@ -160,58 +251,75 @@ export const QAComparisonOverlay: React.FC<{
                   {pc}
                 </span>
               ))}
+              {badgesA.map((b) => (
+                <span
+                  key={`ab_${b}`}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    backgroundColor: theme.accentSoft,
+                    color: theme.accent,
+                  }}
+                >
+                  {b}
+                </span>
+              ))}
             </div>
           </div>
 
           {/* Option B */}
           <div
             style={{
-              borderRadius: 18,
+              borderRadius: 20,
               padding: 24,
               backgroundColor: isB ? theme.brassSoft : theme.surfaceWarm,
-              border: `3px solid ${isB ? theme.brass : theme.border}`,
+              border: `2.5px solid ${isB ? theme.brass : theme.border}`,
+              boxShadow: isB ? `0 0 36px ${theme.brass}35` : "none",
+              transform: `scale(${isB ? 1.015 : 0.99})`,
               display: "flex",
               flexDirection: "column",
               gap: 16,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 24, fontWeight: 700, fontFamily: "monospace", color: theme.ink }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <span style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", color: theme.ink }}>
                 {qa.alternative.label}
               </span>
-              {isB && (
-                <span
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    fontFamily: "monospace",
-                    backgroundColor: theme.brass,
-                    color: "#FFFFFF",
-                    padding: "4px 12px",
-                    borderRadius: 999,
-                  }}
-                >
-                  {isZh ? "正在播放 B" : "NOW PLAYING B"}
-                </span>
-              )}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <MiniEqualizer active={isB} localSec={localSec} color={theme.brass} />
+                {isB && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 900,
+                      fontFamily: "monospace",
+                      backgroundColor: theme.brass,
+                      color: "#0B0E14",
+                      padding: "4px 12px",
+                      borderRadius: 999,
+                    }}
+                  >
+                    {isZh ? "播放中 B" : "PLAYING B"}
+                  </span>
+                )}
+              </div>
             </div>
-            <VirtualPianoKeyboard
-              pitchClasses={qa.alternative.pitch_classes}
-              root={qa.alternative.pitch_classes[0]}
-              accentColor={theme.brass}
-              rootColor={theme.ink}
-              inkColor={theme.ink}
-              borderColor={theme.border}
-              height={138}
+            <LiveGlowKeyboard
+              chordPcs={qa.alternative.pitch_classes}
+              chordRoot={qa.alternative.pitch_classes[0]}
+              theme={theme}
+              height={128}
             />
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {qa.alternative.pitch_classes.map((pc) => (
                 <span
                   key={`b_${pc}`}
                   style={{
                     fontSize: 14,
                     fontFamily: "monospace",
-                    fontWeight: 700,
+                    fontWeight: 800,
                     padding: "4px 10px",
                     borderRadius: 8,
                     backgroundColor: theme.surface,
@@ -220,6 +328,21 @@ export const QAComparisonOverlay: React.FC<{
                   }}
                 >
                   {pc}
+                </span>
+              ))}
+              {badgesB.map((b) => (
+                <span
+                  key={`bb_${b}`}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    backgroundColor: theme.brassSoft,
+                    color: theme.brass,
+                  }}
+                >
+                  {b}
                 </span>
               ))}
             </div>
@@ -229,7 +352,7 @@ export const QAComparisonOverlay: React.FC<{
         {/* Comparison progress bar */}
         <div
           style={{
-            height: 10,
+            height: 8,
             borderRadius: 999,
             backgroundColor: theme.surfaceWarm,
             overflow: "hidden",
@@ -247,3 +370,4 @@ export const QAComparisonOverlay: React.FC<{
     </div>
   );
 };
+
