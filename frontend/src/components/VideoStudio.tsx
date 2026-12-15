@@ -114,9 +114,13 @@ export function VideoStudio({
   const videoLang = draft.video_config.language ?? lang;
   const baseDuration = Math.max(1, analysis.metadata.duration_sec || 10);
 
+  const introDur = draft.video_config.intro_duration_sec ?? 0;
+  const outroDur = draft.video_config.outro_duration_sec ?? 0;
+  const qaPlacement = draft.video_config.qa_placement ?? "after_music";
+
   const composite = useMemo(
-    () => buildCompositeTimeline(baseDuration, draft.qa_comparisons),
-    [baseDuration, draft.qa_comparisons]
+    () => buildCompositeTimeline(baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement),
+    [baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement]
   );
 
   const totalFrames = Math.max(fps, Math.ceil(composite.totalDurationSec * fps));

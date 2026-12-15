@@ -79,9 +79,11 @@ export const QAComparisonOverlay: React.FC<{
   phase: QAPlayPhase;
   theme: VideoThemePalette;
   language?: "en" | "zh";
-}> = ({ qa, localSec, phase, theme, language = "en" }) => {
+  qaPlacement?: "after_music" | "inline";
+}> = ({ qa, localSec, phase, theme, language = "en", qaPlacement = "after_music" }) => {
   const { fps } = useVideoConfig();
   const isZh = language === "zh";
+  const isAfterMusic = qaPlacement === "after_music";
   const totalDur = Math.max(4.0, qa.duration_sec || 12.0);
   const pct = Math.min(100, Math.max(0, (localSec / totalDur) * 100));
   const isA = phase === "a";
@@ -148,14 +150,25 @@ export const QAComparisonOverlay: React.FC<{
               }}
             >
               {isZh
-                ? `暂停对比 A/B · 第 ${qa.anchor_measure} 小节`
-                : `PAUSE & COMPARE A/B · MEASURE ${qa.anchor_measure}`}
+                ? isAfterMusic
+                  ? `曲末对比实验 A/B · 回顾第 ${qa.anchor_measure} 小节`
+                  : `暂停对比 A/B · 第 ${qa.anchor_measure} 小节`
+                : isAfterMusic
+                  ? `A/B COMPARISON RECAP · MEASURE ${qa.anchor_measure}`
+                  : `PAUSE & COMPARE A/B · MEASURE ${qa.anchor_measure}`}
             </span>
             <span style={{ fontSize: 15, color: theme.inkMuted, fontFamily: "monospace" }}>
-              {phase === "intro" && (isZh ? "准备和声对比…" : "Setting up comparison…")}
+              {phase === "intro" && (isZh ? "回顾关键小节和声对比…" : "Setting up comparison…")}
               {phase === "a" && (isZh ? "正在试听原版 (A)" : "Listening to Original (A)")}
               {phase === "b" && (isZh ? "正在试听对比方案 (B)" : "Listening to Alternative (B)")}
-              {phase === "summary" && (isZh ? "即将恢复主曲目播放…" : "Resuming main track…")}
+              {phase === "summary" &&
+                (isZh
+                  ? isAfterMusic
+                    ? "即将进入风格亮点总结…"
+                    : "即将恢复主曲目播放…"
+                  : isAfterMusic
+                    ? "Moving to style highlights…"
+                    : "Resuming main track…")}
             </span>
           </div>
           <span style={{ fontFamily: "monospace", fontSize: 15, color: theme.inkMuted }}>

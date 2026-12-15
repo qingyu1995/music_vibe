@@ -100,12 +100,14 @@ def test_storyboard_readability_budget_and_validator(tmp_path: Path) -> None:
         draft = build_initial_storyboard(ir, profile)
         assert draft.video_config.resolution == "3840x2160"
         assert draft.video_config.theme == "midnight_studio"
+        assert draft.video_config.qa_placement == "after_music"
         assert draft.video_config.intro_duration_sec > 0
         assert draft.video_config.outro_duration_sec > 0
         assert draft.video_config.hook_tagline
         assert len(draft.video_config.takeaways) >= 1
         assert len(draft.scenes) >= 1
         assert draft.scenes[0].layout_mode == "piano_roll_spotlight"
+        assert all(s.layout_mode in {"piano_roll_spotlight", "arrangement_daw"} for s in draft.scenes)
 
         # Verify readability constraints on every generated callout
         sorted_callouts = sorted(draft.callouts, key=lambda c: c.start_sec)
