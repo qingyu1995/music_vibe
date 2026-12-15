@@ -20,8 +20,10 @@ import {
   DAWArrangementStage,
   KineticCalloutToast,
   PianoRollVoiceLeadingStage,
+  QAResearchIntroScene,
   TakeawayOutroScene,
   TitleHookScene,
+  VIDEO_SANS_FONT,
 } from "./CinematicScenes";
 import { QAComparisonOverlay } from "./QAComparisonOverlay";
 import {
@@ -66,10 +68,19 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
   const introDur = draft.video_config.intro_duration_sec ?? 0;
   const outroDur = draft.video_config.outro_duration_sec ?? 0;
   const qaPlacement = draft.video_config.qa_placement ?? "after_music";
+  const qaIntroDur = draft.video_config.qa_intro_duration_sec ?? 2.6;
 
   const composite = useMemo(
-    () => buildCompositeTimeline(baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement),
-    [baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement]
+    () =>
+      buildCompositeTimeline(
+        baseDuration,
+        draft.qa_comparisons,
+        introDur,
+        outroDur,
+        qaPlacement,
+        qaIntroDur
+      ),
+    [baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement, qaIntroDur]
   );
 
   const videoSec = frame / Math.max(1, fps);
@@ -144,6 +155,15 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
     extrapolateRight: "clamp",
   });
 
+  // Gentle visual fade-to-dark over the final 0.55s of music before Research Lab / Outro
+  const musicTailFade =
+    lookup.mode === "music"
+      ? interpolate(musicSec, [Math.max(0, baseDuration - 0.55), baseDuration], [1, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        })
+      : 1;
+
   // Energy-reactive ambient studio lighting (subtle warmth intensifies from Verse -> Climax)
   const activeSecArr =
     analysis.arrangement?.sections.find((s) => s.section_id === activeScene?.section_id) ?? null;
@@ -151,25 +171,37 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
   const ambientGlowOpacity = 0.1 + energyLevel * 0.14 + beatPulse * 0.04;
 
   const keyLabel = `${analysis.metadata.global_key.tonic} ${analysis.metadata.global_key.mode}`;
-  const focusMode = activeScene?.visual_focus ?? "melody_contour";
-  const sansFont = '"PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
-  const serifFont = 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif';
 
   return (
     <AbsoluteFill style={{ backgroundColor: theme.bg, overflow: "hidden" }}>
-      {/* Audio Tracks: Synchronized music segments + Q&A A/B audio inserts */}
+      {/* Audio Tracks: Synchronized music segments + Q&A A/B audio inserts with smooth fade-in & fade-out */}
       {audioUrl &&
         composite.segments.map((seg) => {
-          if (seg.kind === "intro" || seg.kind === "outro") return null;
+          if (seg.kind === "intro" || seg.kind === "outro" || seg.kind === "qa_intro") return null;
           const fromFrame = Math.round(seg.videoStart * fps);
           const durFrames = Math.max(1, Math.round((seg.videoEnd - seg.videoStart) * fps));
           if (seg.kind === "music") {
+            const fadeInFrames = Math.max(1, Math.round(0.25 * fps));
+            const fadeOutFrames = Math.max(1, Math.round(1.35 * fps));
             return (
               <Sequence key={seg.id} from={fromFrame} durationInFrames={durFrames}>
                 <Audio
                   src={audioUrl}
                   startFrom={Math.round(seg.musicStart * fps)}
                   endAt={Math.round(seg.musicEnd * fps) + 1}
+                  volume={(f) => {
+                    const fadeIn = interpolate(f, [0, fadeInFrames], [0, 1], {
+                      extrapolateLeft: "clamp",
+                      extrapolateRight: "clamp",
+                    });
+                    const fadeOut = interpolate(
+                      f,
+                      [Math.max(fadeInFrames, durFrames - fadeOutFrames), durFrames],
+                      [1, 0],
+                      { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+                    );
+                    return Math.min(fadeIn, fadeOut);
+                  }}
                 />
               </Sequence>
             );
@@ -181,18 +213,34 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
           const aStartFrame = fromFrame + Math.round(segDur * 0.16 * fps);
           const aDurFrames = Math.max(1, Math.round(segDur * 0.34 * fps));
           const bStartFrame = fromFrame + Math.round(segDur * 0.5 * fps);
-          const bDurFrames = Math.max(1, Math.round(segDur * 0.34 * fps));
+          const bDurFrames = Math.max(1, Math.round(segDur * 0.36 * fps));
+          const qaFadeIn = Math.max(1, Math.round(0.14 * fps));
+          const qaFadeOut = Math.max(1, Math.round(0.95 * fps));
+
+          const makeQaVol = (clipFrames: number) => (f: number) => {
+            const fi = interpolate(f, [0, qaFadeIn], [0, 1], {
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+            });
+            const fo = interpolate(
+              f,
+              [Math.max(qaFadeIn, clipFrames - qaFadeOut), clipFrames],
+              [1, 0],
+              { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+            );
+            return Math.min(fi, fo);
+          };
 
           return (
             <React.Fragment key={seg.id}>
               {urls.a && (
                 <Sequence from={aStartFrame} durationInFrames={aDurFrames}>
-                  <Audio src={urls.a} />
+                  <Audio src={urls.a} volume={makeQaVol(aDurFrames)} />
                 </Sequence>
               )}
               {urls.b && (
                 <Sequence from={bStartFrame} durationInFrames={bDurFrames}>
-                  <Audio src={urls.b} />
+                  <Audio src={urls.b} volume={makeQaVol(bDurFrames)} />
                 </Sequence>
               )}
             </React.Fragment>
@@ -207,7 +255,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
           transform: `scale(${scale})`,
           transformOrigin: "top left",
           color: theme.ink,
-          fontFamily: sansFont,
+          fontFamily: VIDEO_SANS_FONT,
           boxSizing: "border-box",
           position: "relative",
           overflow: "hidden",
@@ -242,7 +290,20 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
           />
         )}
 
-        {/* CHAPTER 3: TAKEAWAY RECAP OUTRO */}
+        {/* CHAPTER 3: RESEARCH LAB OPENER BEFORE POST-MUSIC A/B COMPARISONS */}
+        {lookup.mode === "qa_intro" && (
+          <QAResearchIntroScene
+            ir={analysis}
+            qaList={lookup.qaList ?? draft.qa_comparisons}
+            localSec={lookup.localSec ?? 0}
+            totalSec={lookup.segmentDur ?? Math.max(1, qaIntroDur)}
+            fps={fps}
+            theme={theme}
+            isZh={isZh}
+          />
+        )}
+
+        {/* CHAPTER 4: STYLE HIGHLIGHTS OUTRO */}
         {lookup.mode === "outro" && (
           <TakeawayOutroScene
             ir={analysis}
@@ -262,20 +323,21 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
               height: "100%",
               display: "flex",
               flexDirection: "column",
-              padding: "18px 32px 22px 32px",
+              padding: "16px 32px 20px 32px",
               gap: 14,
               boxSizing: "border-box",
               position: "relative",
+              opacity: musicTailFade,
             }}
           >
-            {/* SLIM FLOATING CINEMA HUD BAR */}
+            {/* SLIM FLOATING CINEMA HUD BAR (Enlarged High-Contrast Noto Sans CJK SC) */}
             <div
               style={{
-                height: 64,
-                backgroundColor: theme.isDark ? "rgba(21, 27, 40, 0.86)" : theme.surface,
+                height: 70,
+                backgroundColor: theme.isDark ? "rgba(21, 27, 40, 0.90)" : theme.surface,
                 borderRadius: 16,
                 border: `1.5px solid ${theme.border}`,
-                padding: "0 22px",
+                padding: "0 24px",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -298,9 +360,9 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 />
                 <span
                   style={{
-                    fontSize: 21,
+                    fontSize: 25,
                     fontWeight: 800,
-                    fontFamily: serifFont,
+                    fontFamily: VIDEO_SANS_FONT,
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -310,10 +372,11 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 </span>
                 <span
                   style={{
-                    fontSize: 12,
+                    fontSize: 15,
                     fontFamily: "monospace",
-                    color: theme.inkMuted,
-                    padding: "3px 10px",
+                    fontWeight: 700,
+                    color: "#CBD5E1",
+                    padding: "4px 12px",
                     borderRadius: 999,
                     backgroundColor: theme.surfaceWarm,
                     border: `1px solid ${theme.border}`,
@@ -324,11 +387,11 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 </span>
                 <span
                   style={{
-                    fontSize: 11,
-                    fontFamily: "monospace",
+                    fontSize: 15,
+                    fontFamily: VIDEO_SANS_FONT,
                     fontWeight: 800,
                     color: theme.brass,
-                    letterSpacing: 0.8,
+                    letterSpacing: 0.4,
                     flexShrink: 0,
                   }}
                 >
@@ -345,12 +408,13 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                     <div
                       key={sc.id}
                       style={{
-                        padding: "6px 13px",
-                        borderRadius: 10,
-                        fontSize: 13,
-                        fontWeight: isCurrent ? 800 : 600,
+                        padding: "7px 15px",
+                        borderRadius: 11,
+                        fontSize: 16,
+                        fontWeight: isCurrent ? 900 : 700,
+                        fontFamily: VIDEO_SANS_FONT,
                         backgroundColor: isCurrent ? theme.accent : theme.surfaceWarm,
-                        color: isCurrent ? "#0B0E14" : theme.inkMuted,
+                        color: isCurrent ? "#0B0E14" : "#CBD5E1",
                         border: `1px solid ${isCurrent ? theme.accent : theme.border}`,
                         display: "flex",
                         alignItems: "center",
@@ -358,7 +422,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                       }}
                     >
                       {secInfo?.form_letter && (
-                        <span style={{ fontFamily: "monospace", fontWeight: 900, opacity: isCurrent ? 0.9 : 0.7 }}>
+                        <span style={{ fontFamily: "monospace", fontWeight: 900, opacity: isCurrent ? 0.92 : 0.78 }}>
                           {secInfo.form_letter}
                         </span>
                       )}
@@ -369,7 +433,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 <span
                   style={{
                     marginLeft: 10,
-                    fontSize: 15,
+                    fontSize: 18,
                     fontFamily: "monospace",
                     fontWeight: 800,
                     color: theme.ink,

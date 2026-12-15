@@ -6,6 +6,7 @@ import type {
   MusicalIR,
   NoteEvent,
   ProgressionInfo,
+  QAComparisonSegment,
   SceneSegment,
   SheetMusicResult,
   TrackNotes,
@@ -13,8 +14,13 @@ import type {
 import type { VideoThemePalette } from "./timeline";
 import { normalizePc } from "./visualizers";
 
-const SANS_FONT = '"PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
-const SERIF_FONT = 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif';
+export const VIDEO_SANS_FONT =
+  '"Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
+export const VIDEO_SERIF_FONT =
+  '"Noto Sans CJK SC", "Noto Serif CJK SC", "Noto Sans SC", "PingFang SC", Georgia, serif';
+
+const SANS_FONT = VIDEO_SANS_FONT;
+const SERIF_FONT = VIDEO_SERIF_FONT;
 
 const PC_LABELS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
@@ -227,16 +233,16 @@ export const CompactProgressionRibbon: React.FC<{
   isZh: boolean;
 }> = ({ progression, chords, activeChord, showRoman, showScale, beatPulse, theme, isZh }) => {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", justifyContent: "space-between" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", justifyContent: "space-between", fontFamily: SANS_FONT }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
           <span
             style={{
-              fontSize: 11,
-              fontFamily: "monospace",
-              fontWeight: 700,
-              letterSpacing: 1.4,
-              color: theme.inkMuted,
+              fontSize: 15,
+              fontFamily: SANS_FONT,
+              fontWeight: 800,
+              letterSpacing: 0.8,
+              color: theme.isDark ? "#CBD5E1" : theme.inkMuted,
               textTransform: "uppercase",
             }}
           >
@@ -244,8 +250,8 @@ export const CompactProgressionRibbon: React.FC<{
           </span>
           <span
             style={{
-              fontSize: 15,
-              fontWeight: 700,
+              fontSize: 18,
+              fontWeight: 800,
               color: theme.accent,
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -258,13 +264,13 @@ export const CompactProgressionRibbon: React.FC<{
         {showScale && activeChord?.recommended_scale && (
           <span
             style={{
-              fontSize: 12,
+              fontSize: 15,
               fontFamily: "monospace",
-              fontWeight: 700,
+              fontWeight: 800,
               color: theme.sage,
               backgroundColor: theme.sageSoft,
               border: `1px solid ${theme.sage}55`,
-              padding: "3px 10px",
+              padding: "4px 12px",
               borderRadius: 999,
               flexShrink: 0,
             }}
@@ -297,7 +303,7 @@ export const CompactProgressionRibbon: React.FC<{
               style={{
                 flex: isActive ? "1.55 1 0%" : "1 1 0%",
                 borderRadius: 12,
-                padding: "10px 14px",
+                padding: "10px 16px",
                 backgroundColor: isActive ? highlightBg : theme.surfaceWarm,
                 border: `2px solid ${isActive ? highlightColor : theme.border}`,
                 boxShadow: isActive ? `0 0 ${Math.round(14 + beatPulse * 14)}px ${highlightColor}44` : "none",
@@ -310,7 +316,7 @@ export const CompactProgressionRibbon: React.FC<{
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
                 <span
                   style={{
-                    fontSize: isActive ? 28 : 20,
+                    fontSize: isActive ? 30 : 22,
                     fontWeight: 800,
                     fontFamily: "monospace",
                     color: isActive ? highlightColor : theme.ink,
@@ -322,9 +328,10 @@ export const CompactProgressionRibbon: React.FC<{
                 {isActive && (isBorrowed || isSecDom) && (
                   <span
                     style={{
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: "2px 6px",
+                      fontSize: 13,
+                      fontWeight: 900,
+                      fontFamily: SANS_FONT,
+                      padding: "3px 8px",
                       borderRadius: 6,
                       backgroundColor: highlightColor,
                       color: "#0B0E14",
@@ -337,10 +344,11 @@ export const CompactProgressionRibbon: React.FC<{
               {showRoman && (
                 <div
                   style={{
-                    fontSize: 13,
+                    fontSize: 15,
                     fontFamily: "monospace",
-                    color: isActive ? theme.ink : theme.inkMuted,
-                    marginTop: 3,
+                    fontWeight: 700,
+                    color: isActive ? theme.ink : "#B8C4D9",
+                    marginTop: 4,
                   }}
                 >
                   {c.roman_numeral || c.function} · m.{c.measure}
@@ -397,51 +405,53 @@ export const KineticCalloutToast: React.FC<{
     <div
       style={{
         position: "absolute",
-        top: 96,
+        top: 102,
         right: 36,
-        maxWidth: 540,
+        maxWidth: 620,
         zIndex: 25,
         opacity,
         transform: `translateX(${translateX.toFixed(1)}px)`,
-        backgroundColor: theme.isDark ? "rgba(15, 20, 32, 0.92)" : "rgba(255, 255, 255, 0.96)",
-        borderRadius: 18,
-        border: `1.5px solid ${catColor}88`,
-        boxShadow: `0 18px 46px rgba(0, 0, 0, 0.45), 0 0 24px ${catColor}26`,
-        padding: "16px 22px",
-        backdropFilter: "blur(10px)",
+        backgroundColor: theme.isDark ? "rgba(13, 18, 30, 0.95)" : "rgba(255, 255, 255, 0.97)",
+        borderRadius: 20,
+        border: `2px solid ${catColor}AA`,
+        boxShadow: `0 20px 52px rgba(0, 0, 0, 0.55), 0 0 28px ${catColor}30`,
+        padding: "20px 26px",
+        backdropFilter: "blur(12px)",
+        fontFamily: SANS_FONT,
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span
             style={{
               backgroundColor: catColor,
               color: "#0B0E14",
-              fontSize: 12,
+              fontSize: 15,
               fontWeight: 900,
-              padding: "3px 10px",
+              fontFamily: SANS_FONT,
+              padding: "4px 13px",
               borderRadius: 999,
-              letterSpacing: 0.6,
+              letterSpacing: 0.5,
             }}
           >
             {callout.badge || (isZh ? "乐理亮点" : "SPOTLIGHT")}
           </span>
-          <span style={{ fontSize: 12, fontFamily: "monospace", color: theme.inkMuted }}>
+          <span style={{ fontSize: 15, fontFamily: "monospace", fontWeight: 700, color: "#CBD5E1" }}>
             m.{callout.anchor_measure}
           </span>
         </div>
       </div>
 
       {/* Vox-style highlighter sweep behind title */}
-      <div style={{ position: "relative", display: "inline-block", marginTop: 8 }}>
+      <div style={{ position: "relative", display: "inline-block", marginTop: 10 }}>
         <div
           style={{
             position: "absolute",
             left: -4,
             bottom: 2,
-            height: 11,
+            height: 13,
             width: `calc(${sweepPct.toFixed(1)}% + 8px)`,
-            backgroundColor: `${catColor}42`,
+            backgroundColor: `${catColor}46`,
             borderRadius: 4,
             zIndex: 0,
           }}
@@ -450,11 +460,11 @@ export const KineticCalloutToast: React.FC<{
           style={{
             position: "relative",
             zIndex: 1,
-            fontSize: 21,
+            fontSize: 27,
             fontWeight: 800,
-            fontFamily: SERIF_FONT,
+            fontFamily: SANS_FONT,
             color: theme.ink,
-            lineHeight: 1.25,
+            lineHeight: 1.28,
           }}
         >
           {callout.title}
@@ -463,10 +473,11 @@ export const KineticCalloutToast: React.FC<{
 
       <p
         style={{
-          margin: "8px 0 0 0",
-          fontSize: 16,
-          lineHeight: 1.48,
-          color: theme.inkMuted,
+          margin: "10px 0 0 0",
+          fontSize: 20,
+          fontWeight: 500,
+          lineHeight: 1.52,
+          color: theme.isDark ? "#E2E8F0" : theme.inkMuted,
           fontFamily: SANS_FONT,
         }}
       >
@@ -583,21 +594,21 @@ export const TitleHookScene: React.FC<{
           opacity: titleSpr,
           display: "flex",
           alignItems: "center",
-          gap: 12,
-          padding: "8px 20px",
+          gap: 14,
+          padding: "10px 26px",
           borderRadius: 999,
           backgroundColor: theme.surface,
           border: `1.5px solid ${theme.border}`,
-          fontSize: 15,
-          fontFamily: "monospace",
+          fontSize: 19,
+          fontFamily: SANS_FONT,
           color: theme.accent,
-          fontWeight: 700,
-          letterSpacing: 1,
+          fontWeight: 800,
+          letterSpacing: 0.8,
         }}
       >
         <span>{isZh ? "作曲与编曲深度拆解" : "COMPOSITION & ARRANGEMENT BREAKDOWN"}</span>
         <span style={{ color: theme.inkMuted }}>·</span>
-        <span style={{ color: theme.ink }}>
+        <span style={{ color: theme.ink, fontFamily: "monospace" }}>
           {ir.metadata.global_key.tonic} {ir.metadata.global_key.mode} · {Math.round(ir.metadata.bpm_global)} BPM ·{" "}
           {ir.metadata.time_signature}
         </span>
@@ -607,8 +618,8 @@ export const TitleHookScene: React.FC<{
       <h1
         style={{
           margin: "28px 0 0 0",
-          fontSize: 74,
-          fontWeight: 800,
+          fontSize: 82,
+          fontWeight: 900,
           fontFamily: SERIF_FONT,
           color: theme.ink,
           textAlign: "center",
@@ -625,8 +636,8 @@ export const TitleHookScene: React.FC<{
         <div
           style={{
             position: "relative",
-            marginTop: 26,
-            padding: "8px 18px",
+            marginTop: 28,
+            padding: "8px 20px",
             transform: `translateY(${interpolate(tagSpr, [0, 1], [20, 0]).toFixed(1)}px)`,
             opacity: tagSpr,
           }}
@@ -636,9 +647,9 @@ export const TitleHookScene: React.FC<{
               position: "absolute",
               left: 0,
               bottom: 4,
-              height: 18,
+              height: 20,
               width: `${sweepPct.toFixed(1)}%`,
-              backgroundColor: `${theme.accent}38`,
+              backgroundColor: `${theme.accent}3E`,
               borderRadius: 6,
             }}
           />
@@ -646,8 +657,9 @@ export const TitleHookScene: React.FC<{
             style={{
               position: "relative",
               zIndex: 1,
-              fontSize: 28,
-              fontWeight: 700,
+              fontSize: 32,
+              fontWeight: 800,
+              fontFamily: SANS_FONT,
               color: theme.ink,
               letterSpacing: 0.4,
             }}
@@ -660,10 +672,10 @@ export const TitleHookScene: React.FC<{
       {/* Macro Form Roadmap Pills */}
       <div
         style={{
-          marginTop: 46,
+          marginTop: 48,
           display: "flex",
           alignItems: "center",
-          gap: 14,
+          gap: 16,
           transform: `translateY(${interpolate(formSpr, [0, 1], [22, 0]).toFixed(1)}px)`,
           opacity: formSpr,
         }}
@@ -674,8 +686,8 @@ export const TitleHookScene: React.FC<{
             <React.Fragment key={sc.id}>
               <div
                 style={{
-                  padding: "10px 20px",
-                  borderRadius: 12,
+                  padding: "12px 22px",
+                  borderRadius: 14,
                   backgroundColor: theme.surface,
                   border: `1.5px solid ${idx === 0 ? theme.accent : theme.border}`,
                   display: "flex",
@@ -686,10 +698,10 @@ export const TitleHookScene: React.FC<{
                 {secInfo?.form_letter && (
                   <span
                     style={{
-                      fontSize: 14,
+                      fontSize: 16,
                       fontWeight: 900,
                       fontFamily: "monospace",
-                      padding: "2px 8px",
+                      padding: "3px 9px",
                       borderRadius: 6,
                       backgroundColor: theme.accentSoft,
                       color: theme.accent,
@@ -698,13 +710,13 @@ export const TitleHookScene: React.FC<{
                     {secInfo.form_letter}
                   </span>
                 )}
-                <span style={{ fontSize: 16, fontWeight: 700, color: theme.ink }}>{sc.title}</span>
-                <span style={{ fontSize: 13, fontFamily: "monospace", color: theme.inkMuted }}>
+                <span style={{ fontSize: 20, fontWeight: 800, color: theme.ink, fontFamily: SANS_FONT }}>{sc.title}</span>
+                <span style={{ fontSize: 15, fontFamily: "monospace", color: "#CBD5E1" }}>
                   m.{sc.start_measure}–{sc.end_measure}
                 </span>
               </div>
               {idx < Math.min(scenes.length, 6) - 1 && (
-                <span style={{ fontSize: 18, color: theme.inkMuted }}>→</span>
+                <span style={{ fontSize: 22, color: theme.inkMuted }}>→</span>
               )}
             </React.Fragment>
           );
@@ -876,6 +888,10 @@ export const PianoRollVoiceLeadingStage: React.FC<{
               <stop offset="50%" stopColor={theme.accent} stopOpacity="0.22" />
               <stop offset="100%" stopColor={theme.accent} stopOpacity="0" />
             </linearGradient>
+            <pattern id="nctDiagStripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="10" height="10" fill="#06B6D4" />
+              <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(255,255,255,0.45)" strokeWidth="4" />
+            </pattern>
             <filter id="noteBloom" x="-20%" y="-40%" width="140%" height="180%">
               <feGaussianBlur stdDeviation="4" result="blur" />
               <feMerge>
@@ -907,11 +923,11 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                     <text
                       x={14}
                       y={y - 5}
-                      fontSize={12}
+                      fontSize={14}
                       fontFamily="monospace"
                       fontWeight={700}
                       fill={theme.inkMuted}
-                      opacity={0.7}
+                      opacity={0.8}
                     >
                       {ir.metadata.global_key.tonic}
                       {octave}
@@ -937,12 +953,12 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                 />
                 <text
                   x={x + 8}
-                  y={rollH - 12}
-                  fontSize={12}
+                  y={rollH - 14}
+                  fontSize={14}
                   fontFamily="monospace"
                   fontWeight={700}
                   fill={theme.inkMuted}
-                  opacity={0.65}
+                  opacity={0.72}
                 >
                   m.{m.number}
                 </text>
@@ -977,18 +993,18 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                 />
                 <rect
                   x={x + 6}
-                  y={16}
-                  width={Math.max(108, c.symbol.length * 14 + 54)}
-                  height={48}
-                  rx={10}
+                  y={14}
+                  width={Math.max(132, c.symbol.length * 16 + (isBorrowed || isSecDom ? 88 : 58))}
+                  height={56}
+                  rx={12}
                   fill={isNow ? `${badgeColor}28` : theme.surface}
                   stroke={isNow || isBorrowed || isSecDom ? badgeColor : theme.border}
-                  strokeWidth={isNow ? 2.2 : 1.2}
+                  strokeWidth={isNow ? 2.4 : 1.3}
                 />
                 <text
                   x={x + 18}
-                  y={39}
-                  fontSize={20}
+                  y={40}
+                  fontSize={24}
                   fontWeight={800}
                   fontFamily="monospace"
                   fill={isNow || isBorrowed || isSecDom ? badgeColor : theme.ink}
@@ -997,11 +1013,11 @@ export const PianoRollVoiceLeadingStage: React.FC<{
                 </text>
                 <text
                   x={x + 18}
-                  y={56}
-                  fontSize={12}
+                  y={61}
+                  fontSize={15}
                   fontWeight={700}
-                  fontFamily="monospace"
-                  fill={theme.inkMuted}
+                  fontFamily={SANS_FONT}
+                  fill={isNow ? theme.ink : "#B8C4D9"}
                 >
                   {c.roman_numeral || c.function}
                   {isBorrowed ? (isZh ? " · 借用" : " · borrowed") : ""}
@@ -1094,70 +1110,136 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             />
           )}
 
-          {/* Lead Melody Note Blocks (Gold = Chord/Guide Tone, Cyan = Real-Chord NCT!) */}
-          {visibleLead.map((n) => {
+          {/* Curved Rose-Cyan Resolution Arcs bridging Previous -> Non-Chord Tone -> Resolution Note */}
+          {visibleLead.map((n, idx) => {
+            if (!isNonChordRelation(n.chord_relation)) return null;
+            const prev = idx > 0 ? visibleLead[idx - 1] : null;
+            const next = idx < visibleLead.length - 1 ? visibleLead[idx + 1] : null;
+            const cx = timeToX((n.start_sec + n.end_sec) / 2);
+            const cy = midiToY(n.midi);
+            const nearPlayhead = musicSec >= n.start_sec - 0.55 && musicSec <= n.end_sec + 0.95;
+            return (
+              <g key={`nct_arc_${n.id}`} opacity={nearPlayhead ? 1 : 0.62}>
+                {prev && n.start_sec - prev.end_sec < 1.2 && (
+                  <path
+                    d={`M ${timeToX((prev.start_sec + prev.end_sec) / 2).toFixed(1)} ${midiToY(prev.midi).toFixed(1)} Q ${((timeToX((prev.start_sec + prev.end_sec) / 2) + cx) / 2).toFixed(1)} ${(Math.min(midiToY(prev.midi), cy) - 24).toFixed(1)} ${cx.toFixed(1)} ${cy.toFixed(1)}`}
+                    fill="none"
+                    stroke="#F472B6"
+                    strokeWidth={nearPlayhead ? 3.4 : 2.2}
+                    strokeDasharray="6 4"
+                  />
+                )}
+                {next && next.start_sec - n.end_sec < 1.2 && (
+                  <>
+                    <path
+                      d={`M ${cx.toFixed(1)} ${cy.toFixed(1)} Q ${((cx + timeToX((next.start_sec + next.end_sec) / 2)) / 2).toFixed(1)} ${(Math.min(cy, midiToY(next.midi)) - 24).toFixed(1)} ${timeToX((next.start_sec + next.end_sec) / 2).toFixed(1)} ${midiToY(next.midi).toFixed(1)}`}
+                      fill="none"
+                      stroke="#22D3EE"
+                      strokeWidth={nearPlayhead ? 3.6 : 2.4}
+                    />
+                    <circle
+                      cx={timeToX((next.start_sec + next.end_sec) / 2)}
+                      cy={midiToY(next.midi)}
+                      r={nearPlayhead ? 6.5 : 4.2}
+                      fill="#22D3EE"
+                      stroke="#0B0E14"
+                      strokeWidth={1.6}
+                    />
+                  </>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Lead Melody Note Blocks (Solid Gold = Chord Tone, Striped Cyan + Pink Ring + Diamond = Non-Chord Tone!) */}
+          {visibleLead.map((n, idx) => {
             const x1 = timeToX(n.start_sec);
             const x2 = timeToX(n.end_sec);
-            const w = Math.max(14, x2 - x1 - 3);
+            const w = Math.max(16, x2 - x1 - 3);
             const isNct = isNonChordRelation(n.chord_relation);
             const isSounding = musicSec >= n.start_sec && musicSec <= n.end_sec;
-            const hBoost = isSounding ? 3 : 0;
+            const hBoost = isSounding ? 4 : isNct ? 2 : 0;
             const y = midiToY(n.midi) - (noteH + hBoost) * 0.55;
             const fill = isNct
               ? isSounding
-                ? "#7DD3FC"
-                : "#38BDF8"
+                ? "#67E8F9"
+                : "url(#nctDiagStripe)"
               : isSounding
                 ? "#FDE047"
                 : "#F59E0B";
             const nctTag = isNct
               ? (isZh ? NCT_LABEL_ZH[n.chord_relation ?? ""] : NCT_LABEL_EN[n.chord_relation ?? ""]) ?? ""
               : "";
+            const nextNote = idx < visibleLead.length - 1 ? visibleLead[idx + 1] : null;
+            const resolveHint =
+              nextNote && nextNote.start_sec - n.end_sec < 1.0 ? ` → ${nextNote.pitch_name}` : "";
+
+            // Spotlight pop-up holds for 1.4s around playhead crossing so viewer can comfortably read it
+            const nctSpotlightOp = isNct
+              ? interpolate(
+                  musicSec,
+                  [n.start_sec - 0.55, n.start_sec - 0.18, n.end_sec + 0.65, n.end_sec + 1.0],
+                  [0, 1, 1, 0],
+                  { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+                )
+              : 0;
 
             return (
-              <g key={`ld_${n.id}`} filter={isSounding ? "url(#noteBloom)" : undefined}>
+              <g key={`ld_${n.id}`} filter={isSounding || nctSpotlightOp > 0.5 ? "url(#noteBloom)" : undefined}>
                 <rect
                   x={x1}
                   y={y}
                   width={w}
-                  height={noteH * 1.15 + hBoost}
+                  height={noteH * 1.18 + hBoost}
                   rx={7}
                   fill={fill}
-                  fillOpacity={isSounding ? 1 : 0.88}
-                  stroke={isSounding ? "#FFFFFF" : "none"}
-                  strokeWidth={isSounding ? 2 : 0}
+                  fillOpacity={isSounding ? 1 : 0.92}
+                  stroke={isSounding ? "#FFFFFF" : isNct ? "#F472B6" : "none"}
+                  strokeWidth={isSounding ? 2.4 : isNct ? 2.4 : 0}
                 />
+                {/* Crisp Rose-Pink Diamond Marker on every Non-Chord Tone */}
+                {isNct && (
+                  <polygon
+                    points={`${(x1 + w / 2).toFixed(1)},${(y - 10).toFixed(1)} ${(x1 + w / 2 + 6).toFixed(1)},${(y - 4).toFixed(1)} ${(x1 + w / 2).toFixed(1)},${(y + 2).toFixed(1)} ${(x1 + w / 2 - 6).toFixed(1)},${(y - 4).toFixed(1)}`}
+                    fill="#F472B6"
+                    stroke="#0B0E14"
+                    strokeWidth={1.2}
+                  />
+                )}
                 {w >= 34 && (
                   <text
                     x={x1 + 8}
-                    y={y + noteH * 0.88}
-                    fontSize={12}
-                    fontWeight={800}
+                    y={y + noteH * 0.9}
+                    fontSize={13}
+                    fontWeight={900}
                     fontFamily="monospace"
                     fill="#0B0E14"
                   >
                     {n.pitch_name}
                   </text>
                 )}
-                {nctTag && (
-                  <g>
+                {/* Enlarged Readable Spotlight Pill when NCT approaches / crosses playhead */}
+                {nctTag && nctSpotlightOp > 0.05 && (
+                  <g opacity={nctSpotlightOp}>
                     <rect
-                      x={x1}
-                      y={y - 20}
-                      width={isZh ? 48 : 34}
-                      height={17}
-                      rx={5}
-                      fill="#0EA5E9"
+                      x={Math.max(12, x1 - 12)}
+                      y={y - 44}
+                      width={Math.max(132, nctTag.length * 17 + (n.pitch_name.length + resolveHint.length) * 10 + 40)}
+                      height={32}
+                      rx={9}
+                      fill="rgba(11, 14, 24, 0.96)"
+                      stroke="#F472B6"
+                      strokeWidth={2.2}
                     />
                     <text
-                      x={x1 + (isZh ? 24 : 17)}
-                      y={y - 8}
-                      textAnchor="middle"
-                      fontSize={10}
+                      x={Math.max(12, x1 - 12) + 12}
+                      y={y - 22}
+                      fontSize={16}
                       fontWeight={800}
-                      fill="#0B0E14"
+                      fontFamily={SANS_FONT}
+                      fill="#F9FAFB"
                     >
-                      {nctTag}
+                      ◆ {nctTag} {n.pitch_name}{resolveHint}
                     </text>
                   </g>
                 )}
@@ -1167,30 +1249,31 @@ export const PianoRollVoiceLeadingStage: React.FC<{
 
           {/* Animated Motif Brackets (from Step 4 `ir.motifs`) */}
           {visibleMotifs.map((mb) => {
-            const w = Math.max(40, mb.x2 - mb.x1);
+            const w = Math.max(48, mb.x2 - mb.x1);
             return (
-              <g key={mb.key} opacity={mb.isCurrent ? 1 : 0.72}>
+              <g key={mb.key} opacity={mb.isCurrent ? 1 : 0.78}>
                 <path
                   d={`M ${mb.x1.toFixed(1)} ${(mb.yTop + 8).toFixed(1)} L ${mb.x1.toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${mb.yTop.toFixed(1)} L ${(mb.x1 + w).toFixed(1)} ${(mb.yTop + 8).toFixed(1)}`}
                   fill="none"
                   stroke={mb.isCurrent ? "#FDE047" : theme.accent}
-                  strokeWidth={mb.isCurrent ? 2.5 : 1.6}
+                  strokeWidth={mb.isCurrent ? 2.6 : 1.8}
                 />
                 <rect
                   x={mb.x1 + 6}
-                  y={mb.yTop - 21}
-                  width={Math.max(94, mb.label.length * 10 + 18)}
-                  height={19}
-                  rx={5}
+                  y={mb.yTop - 27}
+                  width={Math.max(124, mb.label.length * 13 + 26)}
+                  height={25}
+                  rx={7}
                   fill={mb.isCurrent ? theme.accent : theme.surfaceWarm}
                   stroke={theme.accent}
-                  strokeWidth={1}
+                  strokeWidth={1.3}
                 />
                 <text
-                  x={mb.x1 + 14}
-                  y={mb.yTop - 8}
-                  fontSize={11}
+                  x={mb.x1 + 16}
+                  y={mb.yTop - 9}
+                  fontSize={15}
                   fontWeight={800}
+                  fontFamily={SANS_FONT}
                   fill={mb.isCurrent ? "#0B0E14" : theme.accent}
                 >
                   {mb.label}
@@ -1224,7 +1307,7 @@ export const PianoRollVoiceLeadingStage: React.FC<{
           />
         </svg>
 
-        {/* Compact Color Legend (Bottom-Left Inside Roll) */}
+        {/* Bottom-Left Color Legend (Enlarged, High-Contrast CJK) */}
         <div
           style={{
             position: "absolute",
@@ -1232,38 +1315,97 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             bottom: 14,
             display: "flex",
             alignItems: "center",
-            gap: 16,
-            padding: "6px 14px",
+            gap: 20,
+            padding: "8px 18px",
             borderRadius: 999,
-            backgroundColor: theme.isDark ? "rgba(11, 14, 20, 0.82)" : "rgba(255,255,255,0.88)",
-            border: `1px solid ${theme.border}`,
-            fontSize: 12,
-            color: theme.inkMuted,
+            backgroundColor: theme.isDark ? "rgba(11, 14, 20, 0.88)" : "rgba(255,255,255,0.92)",
+            border: `1.5px solid ${theme.border}`,
+            fontSize: 15,
+            fontWeight: 700,
+            fontFamily: SANS_FONT,
+            color: theme.isDark ? "#E2E8F0" : theme.inkMuted,
           }}
         >
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: "#F59E0B" }} />
+          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#F59E0B" }} />
             {isZh ? "主旋律和弦音" : "Lead Chord Tone"}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: "#38BDF8" }} />
-            {isZh ? "非和弦音 (NCT)" : "Non-Chord Tone"}
+          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <span
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: 3,
+                backgroundColor: "#06B6D4",
+                border: "2px solid #F472B6",
+              }}
+            />
+            {isZh ? "◆ 经过音 / 色彩非和弦音" : "◆ Passing / Non-Chord Tone"}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: "#34D399" }} />
+          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#34D399" }} />
             {isZh ? "低音声部进行" : "Bass Voice-Leading"}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: "#818CF8" }} />
+          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#818CF8" }} />
             {isZh ? "和声伴奏" : "Harmony Comp"}
           </span>
         </div>
+
+        {/* Dedicated Live Non-Chord Tone Spotlight Banner (Bottom-Right, holds ~1.2s when an NCT sounds!) */}
+        {(() => {
+          const recentNctIdx = visibleLead.findIndex(
+            (n) => isNonChordRelation(n.chord_relation) && musicSec >= n.start_sec - 0.15 && musicSec <= n.end_sec + 0.85
+          );
+          if (recentNctIdx < 0) return null;
+          const nct = visibleLead[recentNctIdx];
+          const nextN = recentNctIdx < visibleLead.length - 1 ? visibleLead[recentNctIdx + 1] : null;
+          const tag = (isZh ? NCT_LABEL_ZH[nct.chord_relation ?? ""] : NCT_LABEL_EN[nct.chord_relation ?? ""]) ?? "";
+          if (!tag) return null;
+          const bannerOp = interpolate(
+            musicSec,
+            [nct.start_sec - 0.15, nct.start_sec + 0.05, nct.end_sec + 0.55, nct.end_sec + 0.85],
+            [0, 1, 1, 0],
+            { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+          );
+          return (
+            <div
+              style={{
+                position: "absolute",
+                right: 20,
+                bottom: 14,
+                opacity: bannerOp,
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "9px 20px",
+                borderRadius: 999,
+                backgroundColor: "rgba(15, 20, 36, 0.94)",
+                border: "2px solid #F472B6",
+                boxShadow: "0 0 24px rgba(244, 114, 182, 0.35)",
+                fontFamily: SANS_FONT,
+                fontSize: 17,
+                fontWeight: 800,
+                color: "#F9FAFB",
+              }}
+            >
+              <span style={{ color: "#F472B6", fontSize: 18 }}>◆</span>
+              <span style={{ color: "#67E8F9" }}>{tag}</span>
+              <span style={{ fontFamily: "monospace", color: "#FDE047" }}>{nct.pitch_name}</span>
+              {nextN && nextN.start_sec - nct.end_sec < 1.2 && (
+                <span style={{ color: "#E2E8F0" }}>
+                  {isZh ? `→ 解决至 ${nextN.pitch_name}` : `→ resolves to ${nextN.pitch_name}`}
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* FLOATING BOTTOM DOCK: LIVE GLOWING KEYBOARD (LEFT) + CHORD PROGRESSION RIBBON (RIGHT) */}
       <div
         style={{
-          height: 176,
+          height: 182,
           display: "grid",
           gridTemplateColumns: "680px 1fr",
           gap: 16,
@@ -1282,10 +1424,10 @@ export const PianoRollVoiceLeadingStage: React.FC<{
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 12, fontFamily: "monospace", fontWeight: 700, color: theme.inkMuted }}>
+            <span style={{ fontSize: 15, fontFamily: SANS_FONT, fontWeight: 800, color: "#CBD5E1" }}>
               {isZh ? "实时声部键盘 · LIVE VOICING" : "LIVE VOICING KEYBOARD"}
             </span>
-            <span style={{ fontSize: 13, fontFamily: "monospace", fontWeight: 800, color: theme.accent }}>
+            <span style={{ fontSize: 16, fontFamily: "monospace", fontWeight: 800, color: theme.accent }}>
               {activeChord ? `${activeChord.symbol} (${activeChord.pitch_classes.join(" · ")})` : "—"}
               {activeLeadNote ? `  |  ♪ ${activeLeadNote.pitch_name}` : ""}
             </span>
@@ -1295,7 +1437,7 @@ export const PianoRollVoiceLeadingStage: React.FC<{
             chordRoot={activeChord?.root}
             activeMelodyMidi={activeLeadNote?.midi ?? null}
             theme={theme}
-            height={112}
+            height={114}
           />
         </div>
 
@@ -1405,33 +1547,34 @@ export const DAWArrangementStage: React.FC<{
           flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <span
             style={{
               backgroundColor: theme.brass,
               color: "#0B0E14",
-              fontSize: 12,
+              fontSize: 15,
               fontWeight: 900,
-              fontFamily: "monospace",
-              padding: "5px 12px",
+              fontFamily: SANS_FONT,
+              padding: "6px 14px",
               borderRadius: 999,
             }}
           >
             {isZh ? "编曲多轨拉片 · DAW LANES" : "MULTI-TRACK ARRANGEMENT"}
           </span>
-          <span style={{ fontSize: 22, fontWeight: 800, fontFamily: SERIF_FONT, color: theme.ink }}>
+          <span style={{ fontSize: 27, fontWeight: 800, fontFamily: SANS_FONT, color: theme.ink }}>
             {activeScene?.title ?? (isZh ? "段落编配" : "Section Arrangement")}
           </span>
           {secArr && (
             <span
               style={{
-                fontSize: 13,
-                fontWeight: 700,
-                padding: "4px 12px",
+                fontSize: 16,
+                fontWeight: 800,
+                fontFamily: SANS_FONT,
+                padding: "5px 14px",
                 borderRadius: 999,
                 backgroundColor: secArr.texture === "climax" ? theme.accentSoft : theme.surfaceWarm,
-                color: secArr.texture === "climax" ? theme.accent : theme.inkMuted,
-                border: `1px solid ${secArr.texture === "climax" ? theme.accent : theme.border}`,
+                color: secArr.texture === "climax" ? theme.accent : "#CBD5E1",
+                border: `1.5px solid ${secArr.texture === "climax" ? theme.accent : theme.border}`,
               }}
             >
               {isZh ? (TEXTURE_ZH[secArr.texture] ?? secArr.texture) : secArr.texture.toUpperCase()} ·{" "}
@@ -1443,7 +1586,7 @@ export const DAWArrangementStage: React.FC<{
         {/* Energy Arc Mini Sparkline */}
         {energyArc.length >= 2 && (
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <span style={{ fontSize: 12, fontFamily: "monospace", color: theme.inkMuted }}>
+            <span style={{ fontSize: 15, fontFamily: SANS_FONT, fontWeight: 700, color: "#CBD5E1" }}>
               {isZh ? "全曲能量曲线" : "ENERGY ARC"}
             </span>
             <svg viewBox="0 0 220 46" style={{ width: 220, height: 46 }}>
@@ -1525,7 +1668,7 @@ export const DAWArrangementStage: React.FC<{
               style={{
                 flex: 1,
                 display: "grid",
-                gridTemplateColumns: "320px 1fr",
+                gridTemplateColumns: "340px 1fr",
                 gap: 14,
                 backgroundColor: isNewlyEntered ? palette.bg : theme.surface,
                 borderRadius: 14,
@@ -1538,12 +1681,13 @@ export const DAWArrangementStage: React.FC<{
               {/* Left Track Header */}
               <div
                 style={{
-                  padding: "12px 16px",
+                  padding: "12px 18px",
                   borderRight: `1px solid ${theme.border}`,
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
                   position: "relative",
+                  fontFamily: SANS_FONT,
                 }}
               >
                 <div
@@ -1557,15 +1701,15 @@ export const DAWArrangementStage: React.FC<{
                   }}
                 />
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 17, fontWeight: 800, color: theme.ink }}>{roleLabel}</span>
+                  <span style={{ fontSize: 23, fontWeight: 800, color: theme.ink }}>{roleLabel}</span>
                   {isNewlyEntered && (
                     <span
                       style={{
-                        fontSize: 11,
+                        fontSize: 14,
                         fontWeight: 900,
                         backgroundColor: palette.main,
                         color: "#0B0E14",
-                        padding: "2px 8px",
+                        padding: "3px 10px",
                         borderRadius: 999,
                         transform: `scale(${interpolate(entryBadgeSpr, [0, 1], [0.7, 1]).toFixed(3)})`,
                       }}
@@ -1575,10 +1719,10 @@ export const DAWArrangementStage: React.FC<{
                   )}
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: theme.inkMuted }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 16, fontWeight: 600, color: "#D1DCEF" }}>
                   <span>{patLabel || tr.instrument}</span>
                   {layerInfo?.register_low && layerInfo?.register_high && (
-                    <span style={{ fontFamily: "monospace", color: palette.glow }}>
+                    <span style={{ fontFamily: "monospace", fontSize: 15, fontWeight: 700, color: palette.glow }}>
                       {layerInfo.register_low}–{layerInfo.register_high}
                     </span>
                   )}
@@ -1885,7 +2029,185 @@ export const ScoreSpotlightStage: React.FC<{
 };
 
 /**
- * 5. TAKEAWAY RECAP OUTRO SCENE (~4.5s closing editorial card)
+ * 5. A/B RESEARCH LAB CHAPTER INTRO (~2.6s breathing card between full music & A/B comparisons)
+ */
+export const QAResearchIntroScene: React.FC<{
+  ir: MusicalIR;
+  qaList: QAComparisonSegment[];
+  localSec: number;
+  totalSec: number;
+  fps: number;
+  theme: VideoThemePalette;
+  isZh: boolean;
+}> = ({ ir, qaList, localSec, totalSec, fps, theme, isZh }) => {
+  const localFrame = Math.round(localSec * fps);
+  const headSpr = spring({ frame: localFrame, fps, config: { damping: 16, stiffness: 120 } });
+  const cardSpr = spring({ frame: Math.max(0, localFrame - 10), fps, config: { damping: 16, stiffness: 130 } });
+  const fadeIn = interpolate(localSec, [0, 0.35], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const fadeOut = interpolate(localSec, [Math.max(0.5, totalSec - 0.5), totalSec], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const sweepPct = interpolate(localSec, [0.35, 1.2], [0, 100], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  const firstQa = qaList[0];
+
+  return (
+    <div
+      style={{
+        width: 1920,
+        height: 1080,
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "80px 140px",
+        fontFamily: SANS_FONT,
+        opacity: Math.min(fadeIn, fadeOut),
+        gap: 28,
+        overflow: "hidden",
+      }}
+    >
+      {/* Ambient Violet + Amber Research Lab Glow */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 70% 60% at 32% 35%, rgba(167, 139, 250, 0.18), transparent 68%), radial-gradient(ellipse 65% 55% at 72% 68%, rgba(245, 158, 11, 0.16), transparent 68%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Animated Equalizer Lab Emblem */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-end",
+          gap: 7,
+          height: 44,
+          opacity: headSpr,
+          transform: `translateY(${interpolate(headSpr, [0, 1], [16, 0]).toFixed(1)}px)`,
+        }}
+      >
+        {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+          const h = 14 + Math.abs(Math.sin(localSec * 5.2 + i * 0.9)) * 28;
+          return (
+            <div
+              key={`lab_eq_${i}`}
+              style={{
+                width: 7,
+                height: h,
+                borderRadius: 4,
+                backgroundColor: i % 2 === 0 ? theme.accent : theme.violet,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      <span
+        style={{
+          opacity: headSpr,
+          fontSize: 19,
+          fontWeight: 900,
+          letterSpacing: 1.2,
+          color: theme.violet,
+          backgroundColor: theme.violetSoft,
+          border: `1.5px solid ${theme.violet}77`,
+          padding: "8px 22px",
+          borderRadius: 999,
+        }}
+      >
+        {isZh ? "曲末深度对比实验室 · A/B RESEARCH LAB" : "POST-TRACK DEEP DIVE · A/B RESEARCH LAB"}
+      </span>
+
+      <div style={{ position: "relative", opacity: headSpr, textAlign: "center" }}>
+        <div
+          style={{
+            position: "absolute",
+            left: -8,
+            bottom: 4,
+            height: 22,
+            width: `calc(${sweepPct.toFixed(1)}% + 16px)`,
+            backgroundColor: `${theme.accent}35`,
+            borderRadius: 8,
+          }}
+        />
+        <h2
+          style={{
+            position: "relative",
+            zIndex: 1,
+            margin: 0,
+            fontSize: 64,
+            fontWeight: 900,
+            fontFamily: SANS_FONT,
+            color: theme.ink,
+          }}
+        >
+          {isZh ? "接下来：和声与编曲对比实验" : "Up Next: Harmony & Arrangement Lab"}
+        </h2>
+      </div>
+
+      {/* Preview Card of Upcoming A/B Research Questions */}
+      {firstQa && (
+        <div
+          style={{
+            marginTop: 12,
+            opacity: cardSpr,
+            transform: `translateY(${interpolate(cardSpr, [0, 1], [24, 0]).toFixed(1)}px)`,
+            backgroundColor: theme.surface,
+            borderRadius: 22,
+            border: `2px solid ${theme.border}`,
+            padding: "28px 40px",
+            maxWidth: 1320,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+            boxShadow: "0 20px 60px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 22, fontWeight: 800 }}>
+            <span
+              style={{
+                padding: "4px 14px",
+                borderRadius: 999,
+                backgroundColor: theme.accentSoft,
+                color: theme.accent,
+                border: `1.5px solid ${theme.accent}`,
+              }}
+            >
+              {isZh ? `回顾第 ${firstQa.anchor_measure} 小节` : `Revisit Measure ${firstQa.anchor_measure}`}
+            </span>
+            <span style={{ color: theme.accent, fontFamily: "monospace" }}>
+              {firstQa.original.chord_symbol}
+            </span>
+            <span style={{ color: theme.inkMuted }}>VS</span>
+            <span style={{ color: theme.brass, fontFamily: "monospace" }}>
+              {firstQa.alternative.chord_symbol}
+            </span>
+          </div>
+          <div style={{ fontSize: 26, fontWeight: 700, color: "#E2E8F0", textAlign: "center", lineHeight: 1.45 }}>
+            {firstQa.question}
+          </div>
+          <div style={{ fontSize: 18, color: theme.inkMuted }}>
+            {isZh
+              ? `来自《${ir.metadata.title}》 · 依次试听原版 (A) 与对比改编方案 (B)`
+              : `From ${ir.metadata.title} · Listen to Original (A) vs. Alternative (B)`}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * 6. STYLE HIGHLIGHTS OUTRO SCENE (~4.5s closing editorial card)
  */
 export const TakeawayOutroScene: React.FC<{
   ir: MusicalIR;
@@ -1897,6 +2219,7 @@ export const TakeawayOutroScene: React.FC<{
 }> = ({ ir, takeaways, localSec, fps, theme, isZh }) => {
   const localFrame = Math.round(localSec * fps);
   const headSpr = spring({ frame: localFrame, fps, config: { damping: 16, stiffness: 120 } });
+  const fadeIn = interpolate(localSec, [0, 0.35], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const items =
     takeaways.length > 0
       ? takeaways
@@ -1915,9 +2238,10 @@ export const TakeawayOutroScene: React.FC<{
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        padding: "76px 140px",
+        padding: "70px 132px",
         fontFamily: SANS_FONT,
         gap: 28,
+        opacity: fadeIn,
       }}
     >
       <div
@@ -1934,13 +2258,14 @@ export const TakeawayOutroScene: React.FC<{
       <div style={{ opacity: headSpr, transform: `translateY(${interpolate(headSpr, [0, 1], [18, 0]).toFixed(1)}px)` }}>
         <span
           style={{
-            fontSize: 14,
+            fontSize: 19,
             fontWeight: 800,
-            fontFamily: "monospace",
-            letterSpacing: 1.5,
+            fontFamily: SANS_FONT,
+            letterSpacing: 1,
             color: theme.sage,
             backgroundColor: theme.sageSoft,
-            padding: "6px 14px",
+            border: `1px solid ${theme.sage}55`,
+            padding: "8px 18px",
             borderRadius: 999,
           }}
         >
@@ -1948,10 +2273,10 @@ export const TakeawayOutroScene: React.FC<{
         </span>
         <h2
           style={{
-            margin: "18px 0 0 0",
-            fontSize: 52,
-            fontWeight: 800,
-            fontFamily: SERIF_FONT,
+            margin: "20px 0 0 0",
+            fontSize: 58,
+            fontWeight: 900,
+            fontFamily: SANS_FONT,
             color: theme.ink,
           }}
         >
@@ -1975,23 +2300,23 @@ export const TakeawayOutroScene: React.FC<{
                 backgroundColor: theme.surface,
                 borderRadius: 18,
                 border: `1.5px solid ${theme.border}`,
-                padding: "22px 28px",
+                padding: "24px 30px",
                 display: "flex",
                 alignItems: "center",
-                gap: 22,
+                gap: 24,
               }}
             >
               <span
                 style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 12,
+                  width: 50,
+                  height: 50,
+                  borderRadius: 14,
                   backgroundColor: theme.accentSoft,
-                  border: `1.5px solid ${theme.accent}`,
+                  border: `2px solid ${theme.accent}`,
                   color: theme.accent,
                   fontFamily: "monospace",
                   fontWeight: 900,
-                  fontSize: 18,
+                  fontSize: 21,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -2000,7 +2325,7 @@ export const TakeawayOutroScene: React.FC<{
               >
                 0{idx + 1}
               </span>
-              <span style={{ fontSize: 24, fontWeight: 600, color: theme.ink, lineHeight: 1.38 }}>
+              <span style={{ fontSize: 28, fontWeight: 700, color: theme.ink, lineHeight: 1.42, fontFamily: SANS_FONT }}>
                 {text}
               </span>
             </div>
@@ -2014,13 +2339,14 @@ export const TakeawayOutroScene: React.FC<{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          fontSize: 15,
-          fontFamily: "monospace",
-          color: theme.inkMuted,
+          fontSize: 18,
+          fontWeight: 700,
+          fontFamily: SANS_FONT,
+          color: "#CBD5E1",
           opacity: headSpr,
         }}
       >
-        <span>
+        <span style={{ fontFamily: "monospace" }}>
           Music Vibe · {ir.metadata.global_key.tonic} {ir.metadata.global_key.mode} ·{" "}
           {Math.round(ir.metadata.bpm_global)} BPM
         </span>

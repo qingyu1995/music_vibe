@@ -101,6 +101,7 @@ def test_storyboard_readability_budget_and_validator(tmp_path: Path) -> None:
         assert draft.video_config.resolution == "3840x2160"
         assert draft.video_config.theme == "midnight_studio"
         assert draft.video_config.qa_placement == "after_music"
+        assert draft.video_config.qa_intro_duration_sec > 0
         assert draft.video_config.intro_duration_sec > 0
         assert draft.video_config.outro_duration_sec > 0
         assert draft.video_config.hook_tagline

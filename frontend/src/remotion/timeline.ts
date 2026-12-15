@@ -16,6 +16,14 @@ export interface MusicTimelineSegment {
   musicEnd: number;
 }
 
+export interface QAIntroTimelineSegment {
+  kind: "qa_intro";
+  id: string;
+  videoStart: number;
+  videoEnd: number;
+  qaList: QAComparisonSegment[];
+}
+
 export interface QATimelineSegment {
   kind: "qa";
   id: string;
@@ -34,17 +42,19 @@ export interface OutroTimelineSegment {
 export type CompositeSegment =
   | IntroTimelineSegment
   | MusicTimelineSegment
+  | QAIntroTimelineSegment
   | QATimelineSegment
   | OutroTimelineSegment;
 
 export type QAPlayPhase = "intro" | "a" | "b" | "summary";
 
 export interface PlaybackLookup {
-  mode: "intro" | "music" | "qa" | "outro";
+  mode: "intro" | "music" | "qa_intro" | "qa" | "outro";
   musicSec: number;
   localSec?: number;
   segmentDur?: number;
   qa?: QAComparisonSegment;
+  qaList?: QAComparisonSegment[];
   qaLocalSec?: number;
   qaPhase?: QAPlayPhase;
 }
@@ -142,11 +152,13 @@ export function buildCompositeTimeline(
   qaComparisons: QAComparisonSegment[],
   introDurationSec = 0,
   outroDurationSec = 0,
-  qaPlacement: "after_music" | "inline" = "after_music"
+  qaPlacement: "after_music" | "inline" = "after_music",
+  qaIntroDurationSec = 2.6
 ): { segments: CompositeSegment[]; totalDurationSec: number } {
   const safeBase = Math.max(1.0, baseDurationSec);
   const safeIntro = Math.max(0, introDurationSec || 0);
   const safeOutro = Math.max(0, outroDurationSec || 0);
+  const safeQaIntro = Math.max(0, qaIntroDurationSec || 0);
   const sortedQA = [...qaComparisons].sort((a, b) => a.trigger_sec - b.trigger_sec);
 
   const segments: CompositeSegment[] = [];
@@ -174,6 +186,18 @@ export function buildCompositeTimeline(
       musicEnd: safeBase,
     });
     cursorVideo += safeBase;
+
+    // Dedicated Research Lab chapter card before A/B comparisons so transition never feels abrupt
+    if (sortedQA.length > 0 && safeQaIntro > 0.05) {
+      segments.push({
+        kind: "qa_intro",
+        id: "qa_research_intro",
+        videoStart: cursorVideo,
+        videoEnd: cursorVideo + safeQaIntro,
+        qaList: sortedQA,
+      });
+      cursorVideo += safeQaIntro;
+    }
 
     // Follow with all A/B comparison segments as a dedicated post-music summary chapter
     for (const qa of sortedQA) {
@@ -267,6 +291,15 @@ export function lookupCompositeTime(
           musicSec: baseDurationSec,
           localSec: clamped - seg.videoStart,
           segmentDur: seg.videoEnd - seg.videoStart,
+        };
+      }
+      if (seg.kind === "qa_intro") {
+        return {
+          mode: "qa_intro",
+          musicSec: seg.qaList[0]?.trigger_sec ?? baseDurationSec,
+          localSec: clamped - seg.videoStart,
+          segmentDur: seg.videoEnd - seg.videoStart,
+          qaList: seg.qaList,
         };
       }
       if (seg.kind === "music") {

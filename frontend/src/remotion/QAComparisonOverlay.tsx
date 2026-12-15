@@ -2,7 +2,7 @@ import React from "react";
 import { interpolate, spring, useVideoConfig } from "remotion";
 import type { QAComparisonOption, QAComparisonSegment } from "../lib/types";
 import type { QAPlayPhase, VideoThemePalette } from "./timeline";
-import { LiveGlowKeyboard } from "./CinematicScenes";
+import { LiveGlowKeyboard, VIDEO_SANS_FONT } from "./CinematicScenes";
 
 const STYLE_TAG_ZH: Record<string, string> = {
   open_spread: "开放排布",
@@ -54,14 +54,14 @@ const MiniEqualizer: React.FC<{ active: boolean; localSec: number; color: string
 }) => {
   if (!active) return null;
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 18 }}>
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 22 }}>
       {[0, 1, 2, 3, 4].map((i) => {
-        const h = 5 + Math.abs(Math.sin(localSec * 11 + i * 1.45)) * 13;
+        const h = 6 + Math.abs(Math.sin(localSec * 11 + i * 1.45)) * 16;
         return (
           <div
             key={`eq_${i}`}
             style={{
-              width: 3.5,
+              width: 4,
               height: h,
               borderRadius: 2,
               backgroundColor: color,
@@ -92,14 +92,18 @@ export const QAComparisonOverlay: React.FC<{
   const enterSpr = spring({
     frame: Math.round(localSec * fps),
     fps,
-    config: { damping: 16, stiffness: 150 },
+    config: { damping: 18, stiffness: 130 },
   });
-  const exitOp = interpolate(localSec, [Math.max(0.5, totalDur - 0.45), totalDur], [1, 0], {
+  const enterOp = interpolate(localSec, [0, 0.45], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const modalScale = interpolate(enterSpr, [0, 1], [0.94, 1]);
-  const modalOpacity = Math.min(enterSpr, exitOp);
+  const exitOp = interpolate(localSec, [Math.max(0.8, totalDur - 0.85), totalDur], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const modalScale = interpolate(enterSpr, [0, 1], [0.95, 1]);
+  const modalOpacity = Math.min(enterOp, exitOp);
 
   const badgesA = optionBadges(qa.original, isZh);
   const badgesB = optionBadges(qa.alternative, isZh);
@@ -109,24 +113,25 @@ export const QAComparisonOverlay: React.FC<{
       style={{
         position: "absolute",
         inset: 0,
-        backgroundColor: "rgba(6, 9, 15, 0.88)",
-        backdropFilter: "blur(12px)",
+        backgroundColor: "rgba(6, 9, 15, 0.90)",
+        backdropFilter: "blur(14px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: 64,
+        padding: 52,
         zIndex: 40,
         opacity: modalOpacity,
+        fontFamily: VIDEO_SANS_FONT,
       }}
     >
       <div
         style={{
           width: "100%",
-          maxWidth: 1640,
+          maxWidth: 1680,
           backgroundColor: theme.surface,
-          borderRadius: 26,
+          borderRadius: 28,
           border: `2px solid ${theme.border}`,
-          padding: "40px 48px",
+          padding: "42px 52px",
           display: "flex",
           flexDirection: "column",
           gap: 26,
@@ -136,17 +141,17 @@ export const QAComparisonOverlay: React.FC<{
       >
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
             <span
               style={{
                 backgroundColor: theme.accent,
                 color: "#0B0E14",
-                fontFamily: "monospace",
+                fontFamily: VIDEO_SANS_FONT,
                 fontWeight: 900,
-                fontSize: 14,
-                padding: "6px 14px",
+                fontSize: 18,
+                padding: "7px 18px",
                 borderRadius: 999,
-                letterSpacing: 0.8,
+                letterSpacing: 0.6,
               }}
             >
               {isZh
@@ -157,7 +162,7 @@ export const QAComparisonOverlay: React.FC<{
                   ? `A/B COMPARISON RECAP · MEASURE ${qa.anchor_measure}`
                   : `PAUSE & COMPARE A/B · MEASURE ${qa.anchor_measure}`}
             </span>
-            <span style={{ fontSize: 15, color: theme.inkMuted, fontFamily: "monospace" }}>
+            <span style={{ fontSize: 20, fontWeight: 700, color: "#DCE4F2", fontFamily: VIDEO_SANS_FONT }}>
               {phase === "intro" && (isZh ? "回顾关键小节和声对比…" : "Setting up comparison…")}
               {phase === "a" && (isZh ? "正在试听原版 (A)" : "Listening to Original (A)")}
               {phase === "b" && (isZh ? "正在试听对比方案 (B)" : "Listening to Alternative (B)")}
@@ -171,7 +176,7 @@ export const QAComparisonOverlay: React.FC<{
                     : "Resuming main track…")}
             </span>
           </div>
-          <span style={{ fontFamily: "monospace", fontSize: 15, color: theme.inkMuted }}>
+          <span style={{ fontFamily: "monospace", fontSize: 18, fontWeight: 700, color: theme.inkMuted }}>
             {localSec.toFixed(1)}s / {totalDur.toFixed(1)}s
           </span>
         </div>
@@ -180,21 +185,23 @@ export const QAComparisonOverlay: React.FC<{
         <div>
           <div
             style={{
-              fontSize: 32,
+              fontSize: 38,
               fontWeight: 800,
               color: theme.ink,
-              fontFamily: 'Georgia, "Songti SC", "Noto Serif SC", "PingFang SC", serif',
-              lineHeight: 1.28,
+              fontFamily: VIDEO_SANS_FONT,
+              lineHeight: 1.32,
             }}
           >
             {isZh ? `「${qa.question}」` : `“${qa.question}”`}
           </div>
           <p
             style={{
-              marginTop: 12,
-              fontSize: 19,
-              lineHeight: 1.52,
-              color: theme.inkMuted,
+              marginTop: 14,
+              fontSize: 23,
+              lineHeight: 1.56,
+              fontWeight: 500,
+              color: theme.isDark ? "#D7E1F2" : theme.inkMuted,
+              fontFamily: VIDEO_SANS_FONT,
             }}
           >
             {qa.explanation}
@@ -207,7 +214,7 @@ export const QAComparisonOverlay: React.FC<{
           <div
             style={{
               borderRadius: 20,
-              padding: 24,
+              padding: 26,
               backgroundColor: isA ? theme.accentSoft : theme.surfaceWarm,
               border: `2.5px solid ${isA ? theme.accent : theme.border}`,
               boxShadow: isA ? `0 0 36px ${theme.accent}35` : "none",
@@ -218,7 +225,7 @@ export const QAComparisonOverlay: React.FC<{
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-              <span style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", color: theme.ink }}>
+              <span style={{ fontSize: 25, fontWeight: 800, fontFamily: VIDEO_SANS_FONT, color: theme.ink }}>
                 {qa.original.label}
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -226,12 +233,12 @@ export const QAComparisonOverlay: React.FC<{
                 {isA && (
                   <span
                     style={{
-                      fontSize: 12,
+                      fontSize: 15,
                       fontWeight: 900,
-                      fontFamily: "monospace",
+                      fontFamily: VIDEO_SANS_FONT,
                       backgroundColor: theme.accent,
                       color: "#0B0E14",
-                      padding: "4px 12px",
+                      padding: "5px 14px",
                       borderRadius: 999,
                     }}
                   >
@@ -251,10 +258,10 @@ export const QAComparisonOverlay: React.FC<{
                 <span
                   key={`a_${pc}`}
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     fontFamily: "monospace",
                     fontWeight: 800,
-                    padding: "4px 10px",
+                    padding: "5px 12px",
                     borderRadius: 8,
                     backgroundColor: theme.surface,
                     border: `1px solid ${theme.border}`,
@@ -268,9 +275,9 @@ export const QAComparisonOverlay: React.FC<{
                 <span
                   key={`ab_${b}`}
                   style={{
-                    fontSize: 12,
+                    fontSize: 16,
                     fontWeight: 700,
-                    padding: "4px 10px",
+                    padding: "5px 12px",
                     borderRadius: 999,
                     backgroundColor: theme.accentSoft,
                     color: theme.accent,
@@ -286,7 +293,7 @@ export const QAComparisonOverlay: React.FC<{
           <div
             style={{
               borderRadius: 20,
-              padding: 24,
+              padding: 26,
               backgroundColor: isB ? theme.brassSoft : theme.surfaceWarm,
               border: `2.5px solid ${isB ? theme.brass : theme.border}`,
               boxShadow: isB ? `0 0 36px ${theme.brass}35` : "none",
@@ -297,7 +304,7 @@ export const QAComparisonOverlay: React.FC<{
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-              <span style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace", color: theme.ink }}>
+              <span style={{ fontSize: 25, fontWeight: 800, fontFamily: VIDEO_SANS_FONT, color: theme.ink }}>
                 {qa.alternative.label}
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -305,12 +312,12 @@ export const QAComparisonOverlay: React.FC<{
                 {isB && (
                   <span
                     style={{
-                      fontSize: 12,
+                      fontSize: 15,
                       fontWeight: 900,
-                      fontFamily: "monospace",
+                      fontFamily: VIDEO_SANS_FONT,
                       backgroundColor: theme.brass,
                       color: "#0B0E14",
-                      padding: "4px 12px",
+                      padding: "5px 14px",
                       borderRadius: 999,
                     }}
                   >
@@ -330,10 +337,10 @@ export const QAComparisonOverlay: React.FC<{
                 <span
                   key={`b_${pc}`}
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     fontFamily: "monospace",
                     fontWeight: 800,
-                    padding: "4px 10px",
+                    padding: "5px 12px",
                     borderRadius: 8,
                     backgroundColor: theme.surface,
                     border: `1px solid ${theme.border}`,
@@ -347,9 +354,9 @@ export const QAComparisonOverlay: React.FC<{
                 <span
                   key={`bb_${b}`}
                   style={{
-                    fontSize: 12,
+                    fontSize: 16,
                     fontWeight: 700,
-                    padding: "4px 10px",
+                    padding: "5px 12px",
                     borderRadius: 999,
                     backgroundColor: theme.brassSoft,
                     color: theme.brass,

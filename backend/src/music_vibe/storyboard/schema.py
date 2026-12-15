@@ -31,6 +31,7 @@ class VideoConfig(BaseModel):
     intro_duration_sec: float = Field(default=3.0, ge=0.0, le=8.0)
     outro_duration_sec: float = Field(default=4.5, ge=0.0, le=10.0)
     qa_placement: Literal["after_music", "inline"] = "after_music"
+    qa_intro_duration_sec: float = Field(default=2.6, ge=0.0, le=6.0)
     hook_tagline: str | None = None
     takeaways: list[str] = Field(default_factory=list)
 

@@ -154,12 +154,14 @@ const calculateMetadata: CalculateMetadataFunction<MusicVibeCompositionProps> = 
   const introDur = props.draft.video_config.intro_duration_sec ?? 0;
   const outroDur = props.draft.video_config.outro_duration_sec ?? 0;
   const qaPlacement = props.draft.video_config.qa_placement ?? "after_music";
+  const qaIntroDur = props.draft.video_config.qa_intro_duration_sec ?? 2.6;
   const { totalDurationSec } = buildCompositeTimeline(
     baseDur,
     props.draft.qa_comparisons,
     introDur,
     outroDur,
-    qaPlacement
+    qaPlacement,
+    qaIntroDur
   );
   return {
     width: is1080 ? 1920 : 3840,

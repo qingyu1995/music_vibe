@@ -460,11 +460,16 @@ def build_initial_storyboard(
 
 
 def compute_effective_duration(draft: StoryboardDraft, base_duration_sec: float) -> float:
-    """Total rendered video duration = intro + audio + Q&A inserts + outro."""
+    """Total rendered video duration = intro + audio + optional QA lab intro + Q&A inserts + outro."""
     intro_dur = max(0.0, float(draft.video_config.intro_duration_sec or 0.0))
     outro_dur = max(0.0, float(draft.video_config.outro_duration_sec or 0.0))
+    qa_intro_dur = (
+        max(0.0, float(draft.video_config.qa_intro_duration_sec or 0.0))
+        if draft.qa_comparisons and draft.video_config.qa_placement == "after_music"
+        else 0.0
+    )
     qa_total = sum(max(2.0, qa.duration_sec) for qa in draft.qa_comparisons)
-    return round(intro_dur + max(1.0, base_duration_sec) + qa_total + outro_dur, 2)
+    return round(intro_dur + max(1.0, base_duration_sec) + qa_intro_dur + qa_total + outro_dur, 2)
 
 
 def validate_storyboard(draft: StoryboardDraft, ir: MusicalIR) -> StoryboardValidationReport:

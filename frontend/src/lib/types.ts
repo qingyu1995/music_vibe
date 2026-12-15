@@ -350,6 +350,7 @@ export interface StoryboardDraft {
     intro_duration_sec?: number;
     outro_duration_sec?: number;
     qa_placement?: "after_music" | "inline";
+    qa_intro_duration_sec?: number;
     hook_tagline?: string | null;
     takeaways?: string[];
   };
