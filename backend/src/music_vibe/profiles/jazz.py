@@ -24,6 +24,7 @@ JAZZ_PROFILE = GenreProfile(
     ),
     analyzer_passes=(
         "key_mode",
+        "key_center_modulation",
         "functional_harmony",
         "jazz_harmony",
         "progression_pattern",

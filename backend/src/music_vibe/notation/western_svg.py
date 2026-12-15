@@ -50,13 +50,20 @@ def _annotate_verovio_svg(svg_text: str, ir: MusicalIR) -> tuple[str, ScoreGeome
     measure_boxes: list[MeasureBox] = []
 
     # Locate every <g class="measure ..."> emitted by Verovio in document order
-    measure_idx = 0
+    from music_vibe.notation.bars import bar_numbers
+
+    bar_order = bar_numbers(ir)
+    order_idx = 0
     for parent in root.iter():
         for child in list(parent):
             tag = child.tag.split("}")[-1]
             cls = child.attrib.get("class", "")
             if tag == "g" and "measure" in cls.split():
-                measure_idx += 1
+                measure_idx = (
+                    bar_order[order_idx] if order_idx < len(bar_order) else order_idx + 1
+                )
+                system_idx = order_idx // 4
+                order_idx += 1
                 m_info = measure_by_num.get(measure_idx)
                 start_sec = m_info.start_sec if m_info else 0.0
                 end_sec = m_info.end_sec if m_info else start_sec + 2.0
@@ -100,7 +107,7 @@ def _annotate_verovio_svg(svg_text: str, ir: MusicalIR) -> tuple[str, ScoreGeome
                             y=round(y0, 1),
                             width=round(w, 1),
                             height=round(h, 1),
-                            system_index=(measure_idx - 1) // 4,
+                            system_index=system_idx,
                         )
                     )
 

@@ -79,6 +79,25 @@ export interface ChordEvent {
   function: string;
   jazz_tags?: string[];
   recommended_scale: string | null;
+  bass?: string | null;
+  duration_beats?: number | null;
+  /** 0 = root position, 1/2/3 = 3rd/5th/7th in the bass, null = non-chord-tone bass */
+  inversion?: number | null;
+  /** Tonicized target of an applied chord, e.g. "V" for V7/V */
+  secondary_target?: string | null;
+  /** Re-statement of a chord held over the barline (skip for harmonic analysis) */
+  is_continuation?: boolean;
+  confidence?: number | null;
+}
+
+export interface KeyRegion {
+  start_measure: number;
+  end_measure: number;
+  start_sec: number;
+  end_sec: number;
+  tonic: string;
+  mode: string;
+  confidence?: number | null;
 }
 
 export interface ProgressionInfo {
@@ -142,8 +161,15 @@ export interface MusicalIR {
     bpm_global: number;
     time_signature: string;
     feel: { type: string; swing_ratio: number };
-    global_key: { tonic: string; mode: string };
+    global_key: { tonic: string; mode: string; confidence?: number | null };
   };
+  timeline?: {
+    beats_per_bar?: number;
+    pickup_beats?: number;
+    meter_confidence?: number | null;
+    downbeat_confidence?: number | null;
+  };
+  key_regions?: KeyRegion[];
   sections: SectionInfo[];
   progressions: ProgressionInfo[];
   harmony: ChordEvent[];

@@ -5,6 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
+from music_vibe.notation.bars import (
+    bar_first_beat,
+    bar_length_beats,
+    bar_numbers,
+    chord_label,
+    chords_by_bar,
+    roman_label,
+)
 from music_vibe.notation.models import MeasureBox, NoteBox, ScoreGeometry, SheetMusicResult
 from music_vibe.theory.ir import ChordEvent, MusicalIR, NoteEvent
 from music_vibe.theory.music_utils import GUITAR_OPEN_MIDI, TONIC_TO_PC, midi_to_guitar_tab
@@ -173,7 +181,7 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
     string_gap = 12.5
     tab_height = string_gap * 5.0
 
-    chord_by_bar = {c.measure: c for c in ir.harmony}
+    chord_map = chords_by_bar(ir)
     section_starts = {s.start_measure: s.label for s in ir.sections}
     measure_by_num = {m.number: m for m in ir.timeline.measures}
 
@@ -184,12 +192,8 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
     for n in lead_notes:
         notes_by_bar.setdefault(n.measure, []).append(n)
 
-    num_bars = max(
-        len(ir.timeline.measures),
-        max((c.measure for c in ir.harmony), default=0),
-        max((n.measure for n in lead_notes), default=0),
-        1,
-    )
+    bar_list = bar_numbers(ir, extra_max=max((n.measure for n in lead_notes), default=0))
+    num_bars = len(bar_list)
     num_systems = (num_bars + bars_per_system - 1) // bars_per_system
     total_h = header_h + diagrams_h + num_systems * system_h + 28.0
     usable_w = width - 2 * margin_x - 30.0  # Reserve 30px for TAB clef on left
@@ -224,9 +228,8 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
     tuning_labels = ("e", "B", "G", "D", "A", "E")
 
     for sys_idx in range(num_systems):
-        start_bar = sys_idx * bars_per_system + 1
-        end_bar = min(num_bars, start_bar + bars_per_system - 1)
-        bars_in_row = end_bar - start_bar + 1
+        row_bars = bar_list[sys_idx * bars_per_system : (sys_idx + 1) * bars_per_system]
+        bars_in_row = len(row_bars)
         bar_w = usable_w / float(bars_per_system)
 
         sys_top = header_h + diagrams_h + sys_idx * system_h
@@ -259,13 +262,16 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
         )
 
         for local_i in range(bars_in_row):
-            bar_num = start_bar + local_i
+            bar_num = row_bars[local_i]
             x0 = staff_x0 + local_i * bar_w
             x1 = x0 + bar_w
             m_info = measure_by_num.get(bar_num)
             start_sec = m_info.start_sec if m_info else (bar_num - 1) * 2.0
             end_sec = m_info.end_sec if m_info else start_sec + 2.0
-            chord = chord_by_bar.get(bar_num)
+            bar_chords = chord_map.get(bar_num, [])
+            chord = bar_chords[0] if bar_chords else None
+            bar_len = float(bar_length_beats(ir, bar_num))
+            first_beat = bar_first_beat(ir, bar_num)
 
             svg_parts.append(
                 f'<g class="mv-measure" data-measure-id="m_{bar_num}" data-measure-num="{bar_num}" '
@@ -294,7 +300,7 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
             if chord:
                 svg_parts.append(
                     f'<text x="{x0 + 26:.1f}" y="{sys_top + 36:.1f}" font-size="12.5" font-weight="700" '
-                    f'font-family="JetBrains Mono, monospace" fill="#b64823">{escape(chord.symbol)}</text>'
+                    f'font-family="JetBrains Mono, monospace" fill="#b64823">{escape(chord_label(bar_chords))}</text>'
                 )
 
             bar_notes = sorted(notes_by_bar.get(bar_num, []), key=lambda n: n.beat)[:8]
@@ -306,7 +312,7 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
                     pos = note.guitar_tab or midi_to_guitar_tab(note.midi)
                     if pos is None:
                         continue
-                    frac = max(0.0, min(0.88, (note.beat - 1.0) / 4.0))
+                    frac = max(0.0, min(0.88, (note.beat - first_beat) / bar_len))
                     nx = min(max(x0 + pad_l + frac * span_w, last_x + 20.0), x1 - pad_r)
                     ny = staff_top + (pos.string - 1) * string_gap
 
@@ -369,11 +375,11 @@ def render_guitar_tab_svg(ir: MusicalIR, *, bars_per_system: int = 4) -> SheetMu
             if chord and chord.roman_numeral:
                 svg_parts.append(
                     f'<text x="{x0 + 26:.1f}" y="{staff_top + tab_height + 36:.1f}" font-size="10.5" '
-                    f'font-family="JetBrains Mono, monospace" fill="#615a52">{escape(chord.roman_numeral)}</text>'
+                    f'font-family="JetBrains Mono, monospace" fill="#615a52">{escape(roman_label(bar_chords))}</text>'
                 )
 
             # Closing barline
-            if bar_num == num_bars:
+            if bar_num == bar_list[-1]:
                 svg_parts.append(
                     f'<line x1="{x1 - 5:.1f}" y1="{staff_top:.1f}" x2="{x1 - 5:.1f}" y2="{staff_top + tab_height:.1f}" '
                     f'stroke="#1b1917" stroke-width="1.3" />'

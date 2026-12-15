@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from music_vibe.api.app import create_app
 from music_vibe.bench import (
     DEFAULT_BENCHMARK_SCENARIOS,
+    GENRE_BENCHMARK_SCENARIOS,
     render_benchmark_markdown,
     run_laptop_benchmark,
     synthesize_benchmark_track,
@@ -160,7 +161,7 @@ def test_zero_core_change_custom_genre_plugin_end_to_end(tmp_path: Path) -> None
 
 
 def test_laptop_benchmark_harness_accuracy_and_ram_budget() -> None:
-    report = run_laptop_benchmark(DEFAULT_BENCHMARK_SCENARIOS)
+    report = run_laptop_benchmark(GENRE_BENCHMARK_SCENARIOS)
     assert report.within_laptop_ram_budget is True
     assert report.max_peak_rss_mb < 4096.0
     assert len(report.results) == 3

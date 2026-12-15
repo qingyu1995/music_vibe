@@ -72,6 +72,7 @@ uv run music-vibe start --language zh                   # 默认以中文输出�
 uv run music-vibe profiles                              # 查看已注册的音乐风格模板
 uv run music-vibe mcp                                   # 运行本地 stdio MCP 服务
 uv run music-vibe benchmark --markdown-out ../docs/BENCHMARKS.md  # 运行笔记本性能与准确率基准测试
+uv run music-vibe evaluate --audio song.wav --chords song.lab --beats song.beats --key "Eb major"  # 用带标注的真实录音评估（mir_eval；需安装 eval 额外依赖）
 ```
 
 ### 3. 可选环境变量

@@ -24,6 +24,7 @@ RNB_NEOSOUL_PROFILE = GenreProfile(
     ),
     analyzer_passes=(
         "key_mode",
+        "key_center_modulation",
         "functional_harmony",
         "modal_interchange",
         "neosoul_voicing",

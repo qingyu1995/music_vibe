@@ -39,24 +39,41 @@ class TranscriptionResult:
     midi_path: Path | None = None
 
 
+def _beats_per_bar(m: MeasureInfo) -> int:
+    try:
+        return max(1, int(str(m.time_signature).split("/")[0]))
+    except (ValueError, IndexError):
+        return 4
+
+
 def _locate_measure(time_sec: float, measures: list[MeasureInfo]) -> tuple[int, float]:
+    """Map a time to (measure number, 1-based beat position) honouring meter and pickup bars."""
     if not measures:
         return 1, 1.0
     if time_sec < measures[0].start_sec:
         return measures[0].number, 1.0
+    full = [x.end_sec - x.start_sec for x in measures if not x.is_pickup]
+    typical_bar = float(sorted(full)[len(full) // 2]) if full else None
     for m in measures:
         if m.start_sec <= time_sec < m.end_sec:
+            bpb = _beats_per_bar(m)
             dur = max(m.end_sec - m.start_sec, 1e-3)
-            beat = 1.0 + 4.0 * ((time_sec - m.start_sec) / dur)
+            n_beats = float(bpb)
+            first_beat = 1.0
+            if m.is_pickup and typical_bar:
+                # A pickup holds the LAST n beats of a bar (e.g. a 1-beat pickup in 4/4 starts on beat 4)
+                n_beats = float(max(1, min(bpb, round(dur / (typical_bar / bpb)))))
+                first_beat = bpb - n_beats + 1.0
+            beat = first_beat + n_beats * ((time_sec - m.start_sec) / dur)
             return m.number, round(beat, 2)
     last = measures[-1]
     return last.number, 1.0
 
 
-def _quantize_beat(beat: float, grid: int) -> float:
+def _quantize_beat(beat: float, grid: int, beats_per_bar: int = 4) -> float:
     step = 1.0 / float(grid)
     q = round((beat - 1.0) / step) * step + 1.0
-    return round(max(1.0, min(4.99, q)), 3)
+    return round(max(1.0, min(beats_per_bar + 0.99, q)), 3)
 
 
 def _write_musicxml(
@@ -65,8 +82,14 @@ def _write_musicxml(
     key: KeyInfo,
     tracks: list[TrackNotes],
     output_path: Path,
+    *,
+    beats_per_bar: int = 4,
+    first_measure: int = 1,
 ) -> Path:
-    """Emit a clean quantized MusicXML file via music21 using exact MusicXML-expressible durations."""
+    """Emit a clean quantized MusicXML file via music21 using exact MusicXML-expressible durations.
+
+    A pickup (measure 0) is written as a leading bar padded with rests and numbered 0.
+    """
     from fractions import Fraction
 
     score = music21.stream.Score()
@@ -74,7 +97,7 @@ def _write_musicxml(
 
     part = music21.stream.Part()
     part.insert(0, music21.tempo.MetronomeMark(number=bpm))
-    part.insert(0, music21.meter.TimeSignature("4/4"))
+    part.insert(0, music21.meter.TimeSignature(f"{beats_per_bar}/4"))
     try:
         part.insert(0, music21.key.Key(key.tonic.replace("b", "-"), key.mode))
     except Exception:  # noqa: BLE001
@@ -95,7 +118,7 @@ def _write_musicxml(
     lead_notes = tracks[0].notes if tracks else []
     last_end = Fraction(0, 1)
     for n in lead_notes:
-        raw_offset = max(0.0, (n.measure - 1) * 4.0 + (n.beat - 1.0))
+        raw_offset = max(0.0, (n.measure - first_measure) * float(beats_per_bar) + (n.beat - 1.0))
         offset = Fraction(round(raw_offset * 4), 4)
         offset = max(offset, last_end)
         ql = min(valid_q_lengths, key=lambda v: abs(float(v) - n.duration_beats))
@@ -104,6 +127,10 @@ def _write_musicxml(
         part.insert(offset, m21_note)
         last_end = offset + ql
 
+    if first_measure != 1 and lead_notes:
+        part.makeMeasures(inPlace=True)
+        for i, meas in enumerate(part.getElementsByClass(music21.stream.Measure)):
+            meas.number = first_measure + i
     score.insert(0, part)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     score.write("musicxml", fp=str(output_path))
@@ -194,9 +221,12 @@ class MuScriptorTranscriptionRunner:
                     continue
                 midi_val = int(elem.pitch.midi)
                 offset_beats = float(elem.offset)
-                measure_num = int(offset_beats // 4) + 1
-                beat_pos = (offset_beats % 4.0) + 1.0
-                m_info = measures[min(measure_num - 1, len(measures) - 1)] if measures else None
+                measure_num = int(elem.measureNumber) if elem.measureNumber is not None else int(offset_beats // 4) + 1
+                try:
+                    beat_pos = float(elem.beat)
+                except Exception:  # noqa: BLE001
+                    beat_pos = (offset_beats % 4.0) + 1.0
+                m_info = next((m for m in measures if m.number == measure_num), measures[-1] if measures else None)
                 start_sec = m_info.start_sec if m_info else 0.0
                 dur_beats = float(elem.quarterLength)
                 end_sec = start_sec + max(0.1, dur_beats * 0.5)
@@ -277,6 +307,8 @@ class LightweightF0TranscriptionRunner:
             key=key,
             tracks=tracks,
             output_path=work_dir / "mir" / "score.musicxml",
+            beats_per_bar=_beats_per_bar(measures[0]) if measures else 4,
+            first_measure=measures[0].number if measures else 1,
         )
         gc.collect()
         return TranscriptionResult(
@@ -311,7 +343,9 @@ class LightweightF0TranscriptionRunner:
             if dur_sec < 0.09:  # Filter transient pitch glitches < 90ms
                 return
             measure_num, raw_beat = _locate_measure(t0, measures)
-            q_beat = _quantize_beat(raw_beat, grid)
+            q_beat = _quantize_beat(
+                raw_beat, grid, next((_beats_per_bar(m) for m in measures if m.number == measure_num), 4)
+            )
             dur_beats = max(0.25, round((dur_sec / sec_per_beat) * grid) / float(grid))
             notes.append(
                 NoteEvent(

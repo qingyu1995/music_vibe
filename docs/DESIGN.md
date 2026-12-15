@@ -189,12 +189,23 @@ All stages read and write `analysis.json` paired with `score.musicxml`. Key addi
     "bpm_global": 118.0,
     "time_signature": "4/4",
     "feel": { "type": "straight", "swing_ratio": 0.50 },
-    "global_key": { "tonic": "G", "mode": "major" }
+    "global_key": { "tonic": "G", "mode": "major", "confidence": 0.82 }
   },
   "timeline": {
-    "beats": [{ "index": 0, "time_sec": 0.35, "measure": 1, "beat_in_measure": 1, "is_downbeat": true }],
-    "measures": [{ "number": 1, "start_sec": 0.35, "end_sec": 2.38, "time_signature": "4/4", "key": "G major" }]
+    "beats_per_bar": 4,
+    "pickup_beats": 1,
+    "meter_confidence": 0.71,
+    "downbeat_confidence": 0.64,
+    "beats": [{ "index": 0, "time_sec": 0.35, "measure": 0, "beat_in_measure": 4, "is_downbeat": false }],
+    "measures": [
+      { "number": 0, "start_sec": 0.35, "end_sec": 0.86, "time_signature": "4/4", "key": "G major", "is_pickup": true },
+      { "number": 1, "start_sec": 0.86, "end_sec": 2.89, "time_signature": "4/4", "key": "G major", "is_pickup": false }
+    ]
   },
+  "key_regions": [
+    { "start_measure": 1, "end_measure": 56, "start_sec": 0.86, "end_sec": 114.2, "tonic": "G", "mode": "major", "confidence": 0.77 },
+    { "start_measure": 57, "end_measure": 72, "start_sec": 114.2, "end_sec": 146.8, "tonic": "A", "mode": "major", "confidence": 0.61 }
+  ],
   "sections": [
     {
       "id": "sec_chorus_1",
@@ -230,7 +241,28 @@ All stages read and write `analysis.json` paired with `score.musicxml`. Key addi
       "progression_id": "prog_1",
       "progression_index": 0,
       "function": "tonic",
-      "recommended_scale": "G Major"
+      "recommended_scale": "G Major",
+      "key_context": "G major",
+      "duration_beats": 2.0,
+      "bass": "G",
+      "inversion": 0,
+      "secondary_target": null,
+      "is_continuation": false,
+      "confidence": 0.74
+    },
+    {
+      "id": "ch_17_b3",
+      "measure": 17,
+      "beat": 3.0,
+      "symbol": "D/F#",
+      "root": "D",
+      "quality": "maj",
+      "bass": "F#",
+      "inversion": 1,
+      "roman_numeral": "V⁶",
+      "function": "dominant",
+      "duration_beats": 2.0,
+      "confidence": 0.58
     }
   ],
   "vocal_analysis": {
@@ -267,6 +299,14 @@ All stages read and write `analysis.json` paired with `score.musicxml`. Key addi
   ]
 }
 ```
+
+### Timeline & Harmony Fact Semantics
+- **Meter & pickup**: `timeline.beats_per_bar` (currently 3 or 4; compound meters such as 6/8 are not yet modelled) and `pickup_beats` come from beat-synchronous accent analysis (harmonic novelty + low-band onsets). An anacrusis is stored as measure **0** with `is_pickup: true`, exactly like a printed score; citations `[[m.0]]` are valid only when it exists.
+- **Beat-level harmony**: chords are decoded per beat with a metrically weighted Viterbi (changes are cheapest on downbeats, then mid-bar strong beats), so a bar can hold several `ChordEvent`s (`beat`, `duration_beats`; ids `ch_17`, `ch_17_b3`). A chord held across a barline is re-stated in the next bar with `is_continuation: true` so every bar shows a symbol; harmonic analyzers use `MusicalIR.harmonic_events()`, which skips continuations.
+- **Bass & inversions**: `bass` + `inversion` (0 root, 1/2/3 = 3rd/5th/7th in bass) drive slash symbols (`D/F#`) and figured-bass Roman numerals (`V⁶`, `V⁶₅`, `I⁶₄`). Non-chord-tone basses (pedals) are currently reported as root position.
+- **Local keys**: `key_regions` (24-key HMM over 4-bar windows with cadence refinement) record modulations; each chord's `key_context` names its local key, Roman numerals are relative to it, and applied chords carry `secondary_target` (`V7/ii`, `vii°7/V`). Moves to the relative major/minor are folded into the global key.
+- **Confidence**: `global_key.confidence`, `key_regions[].confidence`, `meter_confidence`, `downbeat_confidence` and per-chord `confidence` (0–1, `null` = unknown or user-overridden). Essays and the LLM fact pack should hedge facts below ~0.4.
+- **Evaluation**: `music-vibe benchmark` scores synthetic tracks with exact ground truth (including 3/4, pickup, two chords per bar, slash basses and a key change); `music-vibe evaluate --audio song.wav --chords song.lab [--beats beats.txt] [--key "Eb major"] [--key-regions keys.lab]` scores any real annotated recording with `mir_eval` (MIREX chord `root`/`majmin`/`majmin_inv`/`sevenths`, beat & downbeat F-measure, weighted key score, local-key accuracy). Install with `pip install 'music-vibe[eval]'`.
 
 ### Non-Destructive User Overrides (`overrides.json`)
 User corrections to key, chords, progressions, or section boundaries are stored in `overrides.json` and merged cleanly on top of cached MIR output, refreshing downstream notation, essay, and video draft in seconds.
