@@ -89,10 +89,11 @@ class ProjectWorkspace:
         depth: str | None = None,
         provider: str | None = None,
         language: str | None = None,
+        style: str | None = None,
     ) -> None:
         self.ensure_dirs()
         self.essay_path.write_text(markdown, encoding="utf-8")
-        if depth or provider or language:
+        if depth or provider or language or style:
             meta = self.load_essay_meta()
             if depth:
                 meta["depth"] = depth
@@ -100,6 +101,8 @@ class ProjectWorkspace:
                 meta["provider"] = provider
             if language:
                 meta["language"] = language
+            if style:
+                meta["style"] = style
             (self.root / "essay_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     def load_essay(self) -> str | None:
@@ -131,6 +134,10 @@ class ProjectWorkspace:
     @property
     def qa_audio_dir(self) -> Path:
         return self.root / "qa_audio"
+
+    @property
+    def excerpts_dir(self) -> Path:
+        return self.root / "excerpts"
 
     @property
     def video_dir(self) -> Path:

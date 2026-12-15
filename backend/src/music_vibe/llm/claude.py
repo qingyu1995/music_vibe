@@ -37,10 +37,13 @@ class ClaudeProvider:
         depth: str = "intermediate",
         custom_focus: str | None = None,
         language: str = "en",
+        style: str = "listening",
     ) -> str:
         from music_vibe.essay.rubrics import build_essay_prompt
 
-        prompt = build_essay_prompt(ir, profile, depth=depth, custom_focus=custom_focus, language=language)
+        prompt = build_essay_prompt(
+            ir, profile, depth=depth, custom_focus=custom_focus, language=language, style=style
+        )
         client = self._get_client()
 
         def _call() -> str:
@@ -54,7 +57,7 @@ class ClaudeProvider:
 
         text = await asyncio.to_thread(_call)
         return text.strip() or await GroundedTemplateProvider(self.provider_name).generate_essay(
-            ir, profile, depth=depth, custom_focus=custom_focus, language=language
+            ir, profile, depth=depth, custom_focus=custom_focus, language=language, style=style
         )
 
     async def answer_draft_qa(
@@ -65,6 +68,12 @@ class ClaudeProvider:
         question: str,
         alternative_chord: str | None = None,
         language: str = "en",
+        what_if_type: str | None = None,
+        voicing_style: str | None = None,
+        bass_pattern: str | None = None,
+        rhythm_style: str | None = None,
+        arrangement_mode: str | None = None,
+        pedal_bass: str | None = None,
     ) -> QAComparisonSegment:
         is_zh = language.strip().lower().startswith("zh") or any("\u4e00" <= ch <= "\u9fff" for ch in question)
         chord = next((c for c in ir.harmony if c.measure == anchor_measure), ir.harmony[0] if ir.harmony else None)

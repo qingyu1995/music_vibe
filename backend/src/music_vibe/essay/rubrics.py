@@ -63,6 +63,15 @@ _FINDING_TYPE_ZH: dict[str, str] = {
     "backdoor_dominant": "后门属和弦",
     "neosoul_voicing": "新灵魂乐延伸和弦声部",
     "melodic_contour": "旋律走向与目标音",
+    "melodic_motif": "旋律动机与再现",
+    "melodic_sequence": "旋律模进发展",
+    "form_architecture": "曲式结构与再现布局",
+    "phrase_structure": "乐句结构与终止式",
+    "arrangement_texture": "编曲织体与配器层次",
+    "arrangement_entry": "乐器进入与叠加",
+    "arrangement_breakdown": "编曲抽离与留白",
+    "arrangement_climax": "高潮能量与满编峰值",
+    "arrangement_register": "音区分布与频率避让",
     "vocal_performance": "人声演唱亮点",
 }
 
@@ -97,6 +106,16 @@ def normalize_language(language: str | None) -> str:
     return "zh" if low.startswith("zh") else "en"
 
 
+def normalize_essay_style(style: str | None) -> str:
+    """Normalize essay rubric style to 'composition_arrangement' or 'listening'."""
+    if not style:
+        return "listening"
+    low = style.strip().lower().replace("-", "_")
+    if low in {"composition_arrangement", "composition", "arrangement", "composer", "arranger"}:
+        return "composition_arrangement"
+    return "listening"
+
+
 def _localize_section_label_zh(label: str) -> str:
     low = label.strip().lower()
     for eng, zh in _SECTION_LABEL_ZH.items():
@@ -114,32 +133,65 @@ def build_verified_fact_pack(ir: MusicalIR, profile: GenreProfile) -> dict[str, 
         (m.number for m in ir.timeline.measures),
         default=max((c.measure for c in ir.harmony), default=1),
     )
+    arrangement_pack = None
+    if ir.arrangement.source != "none":
+        arrangement_pack = {
+            "source": ir.arrangement.source,
+            "detected_roles": ir.arrangement.detected_roles,
+            "energy_arc": ir.arrangement.energy_arc,
+            "layers_overall": [ly.model_dump() for ly in ir.arrangement.layers_overall],
+            "sections": [s.model_dump() for s in ir.arrangement.sections],
+        }
+
     return {
         "title": ir.metadata.title,
         "genre_profile": profile.id,
         "genre_display_name": profile.display_name,
         "key": ir.metadata.global_key.label,
+        "key_confidence": ir.metadata.global_key.confidence,
         "bpm": ir.metadata.bpm_global,
         "time_signature": ir.metadata.time_signature,
+        "pickup_beats": ir.timeline.pickup_beats,
+        "meter_confidence": ir.timeline.meter_confidence,
+        "downbeat_confidence": ir.timeline.downbeat_confidence,
         "feel": ir.metadata.feel.model_dump(),
         "total_measures": max_bar,
         "duration_sec": ir.metadata.duration_sec,
         "has_vocals": ir.vocal_analysis.present,
         "has_guitar": ir.metadata.has_guitar,
+        "key_regions": [
+            {
+                "start_measure": r.start_measure,
+                "end_measure": r.end_measure,
+                "key": r.label,
+                "confidence": r.confidence,
+            }
+            for r in ir.key_regions
+        ],
         "sections": [s.model_dump() for s in ir.sections],
         "progressions": [p.model_dump() for p in ir.progressions],
+        "motifs": [m.model_dump() for m in ir.motifs],
         "harmony": [
             {
+                "id": c.id,
                 "measure": c.measure,
+                "beat": c.beat,
+                "duration_beats": c.duration_beats,
                 "start_sec": c.start_sec,
                 "symbol": c.symbol,
+                "bass": c.bass,
+                "inversion": c.inversion,
                 "roman_numeral": c.roman_numeral,
                 "function": c.function,
+                "secondary_target": c.secondary_target,
+                "key_context": c.key_context,
                 "jazz_tags": c.jazz_tags,
                 "recommended_scale": c.recommended_scale,
+                "confidence": c.confidence,
             }
-            for c in ir.harmony
+            for c in ir.harmonic_events()
         ],
+        "arrangement": arrangement_pack,
         "vocal_analysis": ir.vocal_analysis.model_dump() if ir.vocal_analysis.present else None,
         "theory_findings": [f.model_dump() for f in ir.theory_findings],
     }
@@ -152,10 +204,88 @@ def build_essay_rubric(
     depth: str = "intermediate",
     custom_focus: str | None = None,
     language: str = "en",
+    style: str = "listening",
 ) -> dict[str, Any]:
-    """Return a structured genre + vocal rubric used by both Cloud LLMs and Antigravity MCP."""
+    """Return a structured genre + vocal or composition/arrangement rubric for LLMs and MCP."""
     depth_key = depth if depth in DEPTH_GUIDANCE else "intermediate"
     lang = normalize_language(language)
+    style_key = normalize_essay_style(style)
+
+    if style_key == "composition_arrangement":
+        if lang == "zh":
+            sections = [
+                "1. 曲式结构与乐句布局",
+                "2. 和声引擎与声部进行",
+                "3. 旋律写作与动机发展",
+                "4. 编曲配器、织体与能量演进",
+            ]
+            if ir.vocal_analysis.present:
+                sections.append("5. 人声制作与编曲空间配合")
+                sections.append("6. 可复用作曲编曲技法与改编建议")
+            else:
+                sections.append("5. 可复用作曲编曲技法与改编建议")
+
+            checklist = [
+                "结合重复关系（A/A'/B/C 曲式标签）、乐句结构（平行/对比乐段、2+2+4 乐句）与终止式（PAC/IAC/HC/PC/DC）说明段落比例与高潮落点。",
+                "分析拍级和声节奏、转位与低音线条（斜线和弦/低音进行）、副属和弦、离调借用、转调区域（key_regions）以及循环和弦套路（loop_count）。",
+                "剖析核心旋律动机（motifs）的再现、移调、模进与倒影发展，并基于真实和弦音区分和弦音、引导音与非和弦音类型（延留音、先现音、经过音、辅助音、倚音等）。",
+                "基于 arrangement 分段数据详细说明各段激活乐器层、进入/抽离（entered/exited layers）、织体密度与能量弧线、乐器声部职责（pad/comping/ostinato/groove/lead）及音区避让。",
+                "对置信度低于 0.4 的检测结果使用谨慎措辞，并在末尾给出 3–5 条可直接复用于创作/编曲的技法，以及具体的重配和声/改写低音/调整织体 A/B 实验建议。",
+            ]
+            checklist.extend(profile.essay_focus_points)
+            if ir.vocal_analysis.present:
+                checklist.append("说明编曲织体如何为主唱音域/核心音区与动态高潮让出频段空间。")
+            else:
+                checklist.append("本曲为纯器乐作品（has_vocals=false）：请勿包含人声章节。")
+
+            return {
+                "language": "zh",
+                "style": "composition_arrangement",
+                "depth": depth_key,
+                "depth_guidance": DEPTH_GUIDANCE_ZH[depth_key],
+                "required_sections": sections,
+                "citation_format": "所有小节引用必须严格使用英文双中括号标签，例如 [[m.1]] 或 [[m.1-4]]（若存在弱起小节可引用 [[m.0]]），禁止引用超出范围的小节。",
+                "genre_checklist": checklist,
+                "custom_focus": custom_focus,
+            }
+
+        sections = [
+            "1. Structural & Formal Architecture",
+            "2. Harmonic Engine & Voice Leading",
+            "3. Melodic & Motivic Development",
+            "4. Arrangement, Instrumentation & Texture",
+        ]
+        if ir.vocal_analysis.present:
+            sections.append("5. Vocal Production & Arrangement Interaction")
+            sections.append("6. Reusable Composition & Arrangement Techniques")
+        else:
+            sections.append("5. Reusable Composition & Arrangement Techniques")
+
+        checklist = [
+            "Map repetition-based form letters (A/A'/B/C), phrase architecture (parallel/contrasting periods, 2+2+4 sentences), closing cadences (PAC/IAC/HC/PC/DC), and climax placement.",
+            "Analyze beat-level harmonic rhythm, bass-line motion and inversions, secondary dominants, modal interchange, local key regions/modulations, and recurring loop lengths.",
+            "Break down recurring melodic motifs and transformations (exact, transposed, diatonic sequence, inversion, rhythmic variation) plus real-chord tone vs. non-chord-tone craft (suspensions, anticipations, passing/neighbor tones, appoggiaturas).",
+            "Ground arrangement commentary in per-section active layers, entries/dropouts, texture & density/energy arc, instrument roles (lead, pad, comping, ostinato, bass, groove), register spacing, breakdowns, and climax builds.",
+            "Hedge any fact with confidence < 0.4, and close with 3–5 concrete reusable songwriting/arranging techniques plus actionable reharmonization, voicing, bass-line, or re-orchestration A/B what-if ideas.",
+        ]
+        checklist.extend(profile.essay_focus_points)
+        if ir.vocal_analysis.present:
+            checklist.append(
+                "Explain how the arrangement carves register and dynamic space around the lead vocal tessitura and peak phrases."
+            )
+        else:
+            checklist.append("Track is instrumental (has_vocals=false): do NOT include a Vocal section.")
+
+        return {
+            "language": "en",
+            "style": "composition_arrangement",
+            "depth": depth_key,
+            "depth_guidance": DEPTH_GUIDANCE[depth_key],
+            "required_sections": sections,
+            "citation_format": "Always cite measures using exact double-bracket tags like [[m.1]] or [[m.1-4]] (and [[m.0]] only if a pickup bar exists). Never cite measures outside the timeline.",
+            "genre_checklist": checklist,
+            "custom_focus": custom_focus,
+        }
 
     if lang == "zh":
         sections = [
@@ -191,6 +321,7 @@ def build_essay_rubric(
 
         return {
             "language": "zh",
+            "style": "listening",
             "depth": depth_key,
             "depth_guidance": DEPTH_GUIDANCE_ZH[depth_key],
             "required_sections": sections,
@@ -232,6 +363,7 @@ def build_essay_rubric(
 
     return {
         "language": "en",
+        "style": "listening",
         "depth": depth_key,
         "depth_guidance": DEPTH_GUIDANCE[depth_key],
         "required_sections": sections,
@@ -248,37 +380,53 @@ def build_essay_prompt(
     depth: str = "intermediate",
     custom_focus: str | None = None,
     language: str = "en",
+    style: str = "listening",
 ) -> str:
     """Build a strictly grounded system+user prompt for Gemini, Claude, or Antigravity."""
     lang = normalize_language(language)
+    style_key = normalize_essay_style(style)
     fact_pack = build_verified_fact_pack(ir, profile)
-    rubric = build_essay_rubric(ir, profile, depth=depth, custom_focus=custom_focus, language=lang)
+    rubric = build_essay_rubric(
+        ir, profile, depth=depth, custom_focus=custom_focus, language=lang, style=style_key
+    )
     if lang == "zh":
-        return (
-            "你是一位资深音乐理论家、编曲人兼声乐指导。请严格基于下方的 VERIFIED ANALYSIS JSON，"
+        role_desc = (
+            "你是一位资深作曲家、编曲人与音乐制作人。请严格基于下方的 VERIFIED ANALYSIS JSON，"
+            "撰写一篇面向词曲作者与编曲人的**作曲与编曲深度拆解报告**（Markdown 格式）。\n\n"
+            if style_key == "composition_arrangement"
+            else "你是一位资深音乐理论家、编曲人兼声乐指导。请严格基于下方的 VERIFIED ANALYSIS JSON，"
             "使用自然、地道、出版级的简体中文撰写一篇乐理与演唱分析文章（Markdown 格式）。\n\n"
-            "严格规则：\n"
-            "1. 严禁虚构 JSON 中不存在的和弦、调性、BPM、演唱技巧或小节编号。\n"
+        )
+        return (
+            role_desc
+            + "严格规则：\n"
+            "1. 严禁虚构 JSON 中不存在的和弦、调性、BPM、乐器层、动机或小节编号。\n"
             f"2. {rubric['citation_format']}\n"
             f"3. 深度要求（{rubric['depth']}）：{rubric['depth_guidance']}\n"
             "4. 必须包含以下二级标题（使用 `##`）：\n   - "
             + "\n   - ".join(rubric["required_sections"])
-            + "\n5. 风格与人声分析要点：\n   - "
+            + "\n5. 分析要点清单：\n   - "
             + "\n   - ".join(rubric["genre_checklist"])
             + (f"\n6. 用户指定分析重点：{custom_focus}" if custom_focus else "")
             + "\n\nVERIFIED ANALYSIS JSON:\n"
             + json.dumps(fact_pack, indent=2, ensure_ascii=False)
         )
-    return (
-        "You are an expert music theorist, arranger, and vocal coach. Write a publication-grade Markdown "
+    role_desc = (
+        "You are an expert composer, arranger, and record producer. Write a publication-grade Markdown "
+        "composition & arrangement breakdown for songwriters and arrangers, strictly grounded in the VERIFIED ANALYSIS JSON below.\n\n"
+        if style_key == "composition_arrangement"
+        else "You are an expert music theorist, arranger, and vocal coach. Write a publication-grade Markdown "
         "music theory analysis essay strictly grounded in the VERIFIED ANALYSIS JSON below.\n\n"
-        "STRICT RULES:\n"
-        "1. Never invent chords, keys, BPMs, vocal techniques, or measure numbers absent from the JSON.\n"
+    )
+    return (
+        role_desc
+        + "STRICT RULES:\n"
+        "1. Never invent chords, keys, BPMs, instrument layers, motifs, vocal techniques, or measure numbers absent from the JSON.\n"
         f"2. {rubric['citation_format']}\n"
         f"3. Depth ({rubric['depth']}): {rubric['depth_guidance']}\n"
-        f"4. Required Markdown headings (use `##`):\n   - "
+        "4. Required Markdown headings (use `##`):\n   - "
         + "\n   - ".join(rubric["required_sections"])
-        + "\n5. Genre & Vocal Checklist:\n   - "
+        + "\n5. Analytical Checklist:\n   - "
         + "\n   - ".join(rubric["genre_checklist"])
         + (f"\n6. User Custom Focus: {custom_focus}" if custom_focus else "")
         + "\n\nVERIFIED ANALYSIS JSON:\n"
@@ -424,6 +572,262 @@ def _render_grounded_template_essay_zh(
     )
 
 
+def _cite_range(start_m: int, end_m: int) -> str:
+    return f"[[m.{start_m}-{end_m}]]" if end_m > start_m else f"[[m.{start_m}]]"
+
+
+def _render_composition_arrangement_essay(
+    ir: MusicalIR,
+    profile: GenreProfile,
+    *,
+    depth_key: str,
+    custom_focus: str | None,
+    generator_name: str,
+    language: str,
+) -> str:
+    """Render a composer/arranger-oriented breakdown grounded in Steps 1–4 IR facts."""
+    is_zh = normalize_language(language) == "zh"
+    max_bar = max(
+        (m.number for m in ir.timeline.measures),
+        default=max((c.measure for c in ir.harmony), default=1),
+    )
+
+    # 1. Structural & Formal Architecture
+    form_letters = [s.form_letter for s in ir.sections if s.form_letter]
+    form_str = "".join(form_letters) if form_letters else ""
+    struct_lines: list[str] = []
+    if form_str:
+        struct_lines.append(
+            f"- **曲式架构**：`{form_str}`（主调 `{ir.metadata.global_key.label}` · {round(ir.metadata.bpm_global)} BPM · `{ir.metadata.time_signature}`）"
+            if is_zh
+            else f"- **Macro Form**: `{form_str}` in `{ir.metadata.global_key.label}` at {round(ir.metadata.bpm_global)} BPM (`{ir.metadata.time_signature}`)."
+        )
+    if len(ir.key_regions) > 1:
+        kr_desc = " → ".join(
+            f"`{r.label}` {_cite_range(r.start_measure, r.end_measure)}" for r in ir.key_regions
+        )
+        struct_lines.append(
+            f"- **调性布局与转调区域**：{kr_desc}" if is_zh else f"- **Tonal Regions & Modulations**: {kr_desc}."
+        )
+    for s in ir.sections:
+        cite = _cite_range(s.start_measure, s.end_measure)
+        extras: list[str] = []
+        if s.form_letter:
+            extras.append(f"曲式 `{s.form_letter}`" if is_zh else f"form `{s.form_letter}`")
+        if s.phrase_structure:
+            extras.append(
+                f"乐句 `{s.phrase_structure}`" if is_zh else f"phrase `{s.phrase_structure}`"
+            )
+        if s.cadence_type:
+            extras.append(f"终止 `{s.cadence_type}`" if is_zh else f"cadence `{s.cadence_type}`")
+        extra_txt = f"（{' · '.join(extras)}）" if (extras and is_zh) else (f" ({', '.join(extras)})" if extras else "")
+        label_str = _localize_section_label_zh(s.label) if is_zh else s.label
+        struct_lines.append(f"- **{label_str}** {cite}{extra_txt}")
+    if not struct_lines:
+        struct_lines.append(
+            f"- 连续段落结构 {_cite_range(1, max_bar)}。" if is_zh else f"- Continuous form across {_cite_range(1, max_bar)}."
+        )
+
+    # 2. Harmonic Engine & Voice Leading
+    harm_lines: list[str] = []
+    for p in ir.progressions:
+        cite = _cite_range(p.measure_range[0], p.measure_range[1])
+        romans = " → ".join(p.roman_sequence)
+        loop_txt = (
+            f"（循环 ×{p.loop_count}）"
+            if (is_zh and p.loop_count > 1)
+            else (f" (loops ×{p.loop_count})" if p.loop_count > 1 else "")
+        )
+        harm_lines.append(f"- **{p.label}** {cite}{loop_txt}：`{romans}`" if is_zh else f"- **{p.label}** {cite}{loop_txt}: `{romans}`.")
+
+    inverted = [c for c in ir.harmonic_events() if c.inversion and c.inversion > 0]
+    if inverted:
+        inv_samples = ", ".join(f"`{c.symbol}` ({c.roman_numeral}) [[m.{c.measure}]]" for c in inverted[:4])
+        harm_lines.append(
+            f"- **转位与低音声部进行**：{inv_samples}"
+            if is_zh
+            else f"- **Inversions & Bass-Line Voice Leading**: {inv_samples}."
+        )
+    sec_doms = [c for c in ir.harmonic_events() if c.secondary_target]
+    if sec_doms:
+        sd_samples = ", ".join(f"`{c.symbol}` ({c.roman_numeral}) [[m.{c.measure}]]" for c in sec_doms[:4])
+        harm_lines.append(
+            f"- **副属和弦与离调推进**：{sd_samples}"
+            if is_zh
+            else f"- **Secondary Dominants & Tonicizations**: {sd_samples}."
+        )
+    for f in [x for x in ir.theory_findings if x.category == "harmony" and x.type != "recognized_progression"][:5]:
+        cite = _cite_range(f.measure_range[0], f.measure_range[1])
+        ftype = _FINDING_TYPE_ZH.get(f.type, f.type) if is_zh else f.type.replace("_", " ").title()
+        harm_lines.append(f"- **{ftype}** {cite}：{f.summary}" if is_zh else f"- **{ftype}** {cite}: {f.summary}")
+    if not harm_lines and ir.harmony:
+        c0 = ir.harmony[0]
+        harm_lines.append(
+            f"- 开篇和声建立在 [[m.{c0.measure}]] 的 `{c0.symbol}`（`{c0.roman_numeral}`）。"
+            if is_zh
+            else f"- Opening harmonic anchor is `{c0.symbol}` (`{c0.roman_numeral}`) at [[m.{c0.measure}]]."
+        )
+
+    # 3. Melodic & Motivic Development
+    mel_lines: list[str] = []
+    for m in ir.motifs[:4]:
+        occ_refs = ", ".join(
+            f"{_cite_range(o.measure_range[0], o.measure_range[1])} ({o.variation})"
+            for o in m.occurrences[:5]
+        )
+        pitches = "–".join(m.pitch_names[:5]) if m.pitch_names else str(m.intervals)
+        mel_lines.append(
+            f"- **{m.label}**（音高 `{pitches}`，共出现 {len(m.occurrences)} 次）：{occ_refs}"
+            if is_zh
+            else f"- **{m.label}** (`{pitches}`, {len(m.occurrences)} occurrences): {occ_refs}."
+        )
+    for mf in [x for x in ir.theory_findings if x.category == "melody"][:4]:
+        cite = _cite_range(mf.measure_range[0], mf.measure_range[1])
+        nct = mf.evidence.get("nct_counts") if isinstance(mf.evidence, dict) else None
+        nct_note = ""
+        if isinstance(nct, dict) and nct:
+            top_nct = ", ".join(f"{k}: {v}" for k, v in sorted(nct.items(), key=lambda kv: -kv[1])[:4])
+            nct_note = f"（非和弦音分布：{top_nct}）" if is_zh else f" (NCT palette: {top_nct})"
+        mel_lines.append(f"- {cite} {mf.summary}{nct_note}")
+    if not mel_lines:
+        mel_lines.append(
+            f"- 旋律与和声骨架在 [[m.1-{max_bar}]] 保持同步推进。"
+            if is_zh
+            else f"- Lead melody aligns to the harmonic grid across [[m.1-{max_bar}]]."
+        )
+
+    # 4. Arrangement, Instrumentation & Texture
+    arr_lines: list[str] = []
+    if ir.arrangement.source != "none":
+        roles_str = ", ".join(ir.arrangement.detected_roles) if ir.arrangement.detected_roles else "n/a"
+        arr_lines.append(
+            f"- **配器来源与检测声部**（`{ir.arrangement.source}`）：{roles_str}"
+            if is_zh
+            else f"- **Detected Instrumentation** (`{ir.arrangement.source}`): {roles_str}."
+        )
+        for sa in ir.arrangement.sections:
+            cite = _cite_range(sa.measure_range[0], sa.measure_range[1])
+            entered = f" +进入 [{', '.join(sa.entered_layers)}]" if (is_zh and sa.entered_layers) else (
+                f" +entered [{', '.join(sa.entered_layers)}]" if sa.entered_layers else ""
+            )
+            exited = f" -抽离 [{', '.join(sa.exited_layers)}]" if (is_zh and sa.exited_layers) else (
+                f" -dropped [{', '.join(sa.exited_layers)}]" if sa.exited_layers else ""
+            )
+            role_tags = ", ".join(f"{ly.role}:{ly.pattern_role}" for ly in sa.layers if ly.active and ly.pattern_role)
+            role_suffix = f" · 职责 `{role_tags}`" if (is_zh and role_tags) else (f" · roles `{role_tags}`" if role_tags else "")
+            sec_lbl = _localize_section_label_zh(sa.section_label) if is_zh else sa.section_label
+            arr_lines.append(
+                f"- **{sec_lbl}** {cite}：织体 `{sa.texture}`（密度 {sa.density_score:.2f}），激活层 `{', '.join(sa.active_layers)}`{entered}{exited}{role_suffix}"
+                if is_zh
+                else f"- **{sec_lbl}** {cite}: `{sa.texture}` texture (density `{sa.density_score:.2f}`), active `{', '.join(sa.active_layers)}`{entered}{exited}{role_suffix}."
+            )
+    for af in [x for x in ir.theory_findings if x.category == "arrangement"][:4]:
+        cite = _cite_range(af.measure_range[0], af.measure_range[1])
+        arr_lines.append(f"- {cite} {af.summary}")
+    if not arr_lines:
+        arr_lines.append(
+            f"- 当前项目在 [[m.1-{max_bar}]] 暂无分轨/多声部编曲分层数据，可上传多轨 MusicXML/MIDI 或启用 Demucs 分轨获得配器图谱。"
+            if is_zh
+            else f"- No multi-stem or multi-part arrangement telemetry recorded for [[m.1-{max_bar}]]; attach a multi-track MusicXML/MIDI score or Demucs stems to populate layer-by-layer entries."
+        )
+
+    # 5. Conditional Vocal Production & Arrangement Interaction
+    vocal_section = ""
+    takeaway_num = 5
+    if ir.vocal_analysis.present:
+        takeaway_num = 6
+        vrange = ir.vocal_analysis.range
+        vsum = ir.vocal_analysis.overall_summary
+        range_str = f"{vrange.low}–{vrange.high} (tessitura {vrange.tessitura})" if vrange else "vocal stem"
+        dyn_str = f"{vsum.dynamic_range_db:.1f} dB" if vsum else "N/A"
+        if is_zh:
+            vocal_section = (
+                "\n## 5. 人声制作与编曲空间配合\n"
+                f"- **主唱音域与动态空间**：{range_str}，动态范围 {dyn_str}；建议在中频（主唱核心音区）保持伴奏织体避让。\n"
+            )
+        else:
+            vocal_section = (
+                "\n## 5. Vocal Production & Arrangement Interaction\n"
+                f"- **Vocal Register & Headroom**: {range_str} with `{dyn_str}` dynamic range; accompanying layers should carve mid-register space around peak vocal phrases.\n"
+            )
+
+    # 6. Reusable Composition & Arrangement Techniques + What-If ideas
+    anchor_m = ir.harmony[0].measure if ir.harmony else 1
+    anchor_sym = ir.harmony[0].symbol if ir.harmony else "I"
+    takeaways: list[str] = []
+    if ir.progressions:
+        p0 = ir.progressions[0]
+        p_cite = _cite_range(p0.measure_range[0], p0.measure_range[1])
+        takeaways.append(
+            f"- **和声循环复用** {p_cite}：复用 `{p0.label}`（`{' → '.join(p0.roman_sequence)}`）框架，并在重复段落通过转位或延伸音制造递进。"
+            if is_zh
+            else f"- **Reusable Harmonic Engine** {p_cite}: reuse the `{p0.label}` (`{' → '.join(p0.roman_sequence)}`) cycle, varying chord inversions or extensions on repeats."
+        )
+    if ir.motifs:
+        m0 = ir.motifs[0]
+        m_cite = _cite_range(m0.occurrences[0].measure_range[0], m0.occurrences[0].measure_range[1]) if m0.occurrences else f"[[m.{anchor_m}]]"
+        takeaways.append(
+            f"- **动机经济性** {m_cite}：围绕 `{m0.label}` 做模进、倒影或节奏偏移，兼顾记忆点与段落新鲜感。"
+            if is_zh
+            else f"- **Motivic Economy** {m_cite}: develop `{m0.label}` across sections via diatonic sequence, inversion, or rhythmic displacement."
+        )
+    if ir.arrangement.sections:
+        takeaways.append(
+            f"- **编曲层次对比** [[m.1-{max_bar}]]：在进入副歌/高潮前抽离低频或和声层制造留白，再同步叠加鼓组与全编织体。"
+            if is_zh
+            else f"- **Arrangement Contrast** [[m.1-{max_bar}]]: use subtractive dropouts ahead of peak sections so full-layer entries land with clear dynamic lift."
+        )
+    takeaways.append(
+        f"- **A/B 编曲实验建议** [[m.{anchor_m}]]：尝试将 `{anchor_sym}` 改为开放排布（`open_spread`）或无根音壳式声部（`shell`），或将低音线条切换为全音符持续/步行低音对比听感。"
+        if is_zh
+        else f"- **A/B Re-Arrangement Experiment** [[m.{anchor_m}]]: audition `{anchor_sym}` with an `open_spread` or `shell` voicing, or test a `whole_note` vs. `walking` bass line via `add_qa_comparison`."
+    )
+
+    focus_callout = (
+        f"\n> **{'自定义分析重点' if is_zh else 'Custom Analytical Focus'}**：{custom_focus}\n"
+        if custom_focus
+        else ""
+    )
+    if is_zh:
+        genre_zh = _GENRE_DISPLAY_ZH.get(profile.id, profile.display_name)
+        return (
+            f"# {ir.metadata.title} — 作曲与编曲深度拆解\n\n"
+            f"*风格：**{genre_zh}** | 模板：**作曲与编曲** | 深度：**{depth_key}** | 生成引擎：`{generator_name}`*\n"
+            f"{focus_callout}\n"
+            "## 1. 曲式结构与乐句布局\n"
+            + "\n".join(struct_lines)
+            + "\n\n## 2. 和声引擎与声部进行\n"
+            + "\n".join(harm_lines)
+            + "\n\n## 3. 旋律写作与动机发展\n"
+            + "\n".join(mel_lines)
+            + "\n\n## 4. 编曲配器、织体与能量演进\n"
+            + "\n".join(arr_lines)
+            + "\n"
+            + vocal_section
+            + f"\n## {takeaway_num}. 可复用作曲编曲技法与改编建议\n"
+            + "\n".join(takeaways)
+            + "\n"
+        )
+    return (
+        f"# {ir.metadata.title} — Composition & Arrangement Breakdown\n\n"
+        f"*Genre Profile: **{profile.display_name}** | Style: **Composition & Arrangement** | Depth: **{depth_key}** | Generator: `{generator_name}`*\n"
+        f"{focus_callout}\n"
+        "## 1. Structural & Formal Architecture\n"
+        + "\n".join(struct_lines)
+        + "\n\n## 2. Harmonic Engine & Voice Leading\n"
+        + "\n".join(harm_lines)
+        + "\n\n## 3. Melodic & Motivic Development\n"
+        + "\n".join(mel_lines)
+        + "\n\n## 4. Arrangement, Instrumentation & Texture\n"
+        + "\n".join(arr_lines)
+        + "\n"
+        + vocal_section
+        + f"\n## {takeaway_num}. Reusable Composition & Arrangement Techniques\n"
+        + "\n".join(takeaways)
+        + "\n"
+    )
+
+
 def render_grounded_template_essay(
     ir: MusicalIR,
     profile: GenreProfile,
@@ -432,9 +836,19 @@ def render_grounded_template_essay(
     custom_focus: str | None = None,
     generator_name: str = "antigravity_mcp_ready",
     language: str = "en",
+    style: str = "listening",
 ) -> str:
     """Synthesize a rich, strictly cited deterministic essay tailored to Pop, Jazz, Vocals & depth."""
     depth_key = depth if depth in DEPTH_GUIDANCE else "intermediate"
+    if normalize_essay_style(style) == "composition_arrangement":
+        return _render_composition_arrangement_essay(
+            ir,
+            profile,
+            depth_key=depth_key,
+            custom_focus=custom_focus,
+            generator_name=generator_name,
+            language=language,
+        )
     if normalize_language(language) == "zh":
         return _render_grounded_template_essay_zh(
             ir,

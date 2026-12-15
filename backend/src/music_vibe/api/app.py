@@ -76,7 +76,7 @@ from music_vibe.storyboard import (
     validate_storyboard,
 )
 from music_vibe.synth import synthesize_qa_comparison_audio
-from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry
+from music_vibe.theory import MusicalIR, OverridesPatch, default_analyzer_registry, merge_overrides
 from music_vibe.theory.ir import NotationFormat
 from music_vibe.video import VideoRenderRunner, detect_best_h264_encoder
 
@@ -111,6 +111,7 @@ class RegenerateEssayRequest(BaseModel):
     ai_mode: str | None = None
     excerpt_format: NotationFormat = "jianpu"
     language: Literal["en", "zh"] | None = None
+    style: Literal["listening", "composition_arrangement"] = "listening"
 
 
 class DraftQARequest(BaseModel):
@@ -118,6 +119,18 @@ class DraftQARequest(BaseModel):
     question: str = Field(min_length=2)
     alternative_chord: str | None = None
     language: Literal["en", "zh"] | None = None
+    what_if_type: Literal["chord_swap", "voicing", "bass_line", "rhythm", "re_orchestration"] | None = None
+    voicing_style: Literal["default", "close", "open_spread", "shell", "quartal", "power", "arpeggio"] | None = None
+    bass_pattern: Literal[
+        "default", "whole_note", "half_note", "walking", "octave_pulse", "pedal", "syncopated", "none"
+    ] | None = None
+    rhythm_style: Literal[
+        "default", "sustained_pad", "pop_syncopated", "jazz_swing", "arpeggio_8th", "bossa", "staccato_chop"
+    ] | None = None
+    arrangement_mode: Literal[
+        "default", "full", "no_melody", "bass_and_melody", "chords_only", "octave_up", "octave_down"
+    ] | None = None
+    pedal_bass: str | None = None
 
 
 class AutoStoryboardRequest(BaseModel):
@@ -426,17 +439,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return ir
 
     @app.patch("/api/projects/{project_id}/overrides", response_model=MusicalIR)
-    async def patch_overrides(project_id: str, patch: OverridesPatch) -> MusicalIR:
+    async def patch_overrides(
+        project_id: str,
+        patch: OverridesPatch,
+        merge: bool = Query(default=False),
+    ) -> MusicalIR:
         record = db.get_project(project_id)
         if record is None:
             raise HTTPException(status_code=404, detail="Project not found")
         if patch.genre_profile and not default_profile_registry.has(patch.genre_profile):
             raise HTTPException(status_code=400, detail=f"Unknown genre profile: {patch.genre_profile}")
         ws = orchestrator.workspace_for(project_id)
-        ws.save_overrides(patch)
+        effective = merge_overrides(ws.load_overrides(), patch) if merge else patch
+        ws.save_overrides(effective)
         ws.clear_notation_cache()
-        if patch.genre_profile:
-            db.update_project(project_id, genre_profile=patch.genre_profile)
+        if effective.genre_profile:
+            db.update_project(project_id, genre_profile=effective.genre_profile)
         return await orchestrator.rederive_after_overrides(project_id)
 
     @app.get("/api/projects/{project_id}/audio")
@@ -576,6 +594,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             depth=req.depth,
             custom_focus=req.custom_focus,
             language=resolved_lang,
+            style=req.style,
         )
         ws.save_essay(markdown, depth=req.depth, provider=provider.provider_name, language=resolved_lang)
         if req.language and resolved_lang != record.language:
@@ -701,6 +720,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             question=req.question,
             alternative_chord=req.alternative_chord,
             language=resolved_lang,
+            what_if_type=req.what_if_type,
+            voicing_style=req.voicing_style,
+            bass_pattern=req.bass_pattern,
+            rhythm_style=req.rhythm_style,
+            arrangement_mode=req.arrangement_mode,
+            pedal_bass=req.pedal_bass,
         )
         qa_segment = synthesize_qa_comparison_audio(ir, qa_segment, ws.qa_audio_dir)
         draft.qa_comparisons.append(qa_segment)
