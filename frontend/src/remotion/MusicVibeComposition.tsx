@@ -20,7 +20,6 @@ import {
   DAWArrangementStage,
   KineticCalloutToast,
   PianoRollVoiceLeadingStage,
-  ScoreSpotlightStage,
   TakeawayOutroScene,
   TitleHookScene,
 } from "./CinematicScenes";
@@ -32,7 +31,6 @@ import {
   formatClock,
   lookupCompositeTime,
 } from "./timeline";
-import { DynamicFocusPanel } from "./visualizers";
 
 export type MusicVibeCompositionProps = {
   projectId: string;
@@ -44,33 +42,16 @@ export type MusicVibeCompositionProps = {
   effectiveDurationSec?: number;
 };
 
-const VISUAL_FOCUS_TITLES: Record<string, { en: string; zh: string }> = {
-  melody_contour: { en: "MELODY CONTOUR", zh: "旋律走向" },
-  chord_voicing: { en: "CHORD VOICING", zh: "和弦声部" },
-  rhythm_tempo: { en: "RHYTHM & GROOVE", zh: "节奏律动" },
-  vocal_performance: { en: "VOCAL PERFORMANCE", zh: "人声表现" },
-  instrument_spotlight: { en: "INSTRUMENT SPOTLIGHT", zh: "乐器聚焦" },
-};
-
-const NOTATION_TITLES: Record<string, { en: string; zh: string }> = {
-  western: { en: "Western Staff", zh: "五线谱" },
-  jianpu: { en: "Jianpu (简谱)", zh: "简谱 (Jianpu)" },
-  guitar_tab: { en: "Guitar TAB", zh: "吉他六线谱 (TAB)" },
-  dual_western_jianpu: { en: "Dual: Western + Jianpu", zh: "双谱：五线谱 + 简谱" },
-  dual_western_tab: { en: "Dual: Western + TAB", zh: "双谱：五线谱 + 吉他谱" },
-};
-
 const LAYOUT_BADGE: Record<SceneLayoutMode, { en: string; zh: string }> = {
   piano_roll_spotlight: { en: "PIANO ROLL · VOICE LEADING", zh: "钢琴卷帘 · 声部进行" },
   arrangement_daw: { en: "DAW · MULTI-TRACK", zh: "编曲拉片 · 多轨分层" },
-  score_spotlight: { en: "SCORE · SPOTLIGHT", zh: "乐谱聚焦 · 记谱视图" },
-  studio_split: { en: "STUDIO SPLIT", zh: "双栏视图" },
+  score_spotlight: { en: "PIANO ROLL · VOICE LEADING", zh: "钢琴卷帘 · 声部进行" },
+  studio_split: { en: "PIANO ROLL · VOICE LEADING", zh: "钢琴卷帘 · 声部进行" },
 };
 
 export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
   analysis,
   draft,
-  sheets,
   audioUrl,
   qaAudioUrls = {},
 }) => {
@@ -84,10 +65,11 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
   const baseDuration = Math.max(1, analysis.metadata.duration_sec || 10);
   const introDur = draft.video_config.intro_duration_sec ?? 0;
   const outroDur = draft.video_config.outro_duration_sec ?? 0;
+  const qaPlacement = draft.video_config.qa_placement ?? "after_music";
 
   const composite = useMemo(
-    () => buildCompositeTimeline(baseDuration, draft.qa_comparisons, introDur, outroDur),
-    [baseDuration, draft.qa_comparisons, introDur, outroDur]
+    () => buildCompositeTimeline(baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement),
+    [baseDuration, draft.qa_comparisons, introDur, outroDur, qaPlacement]
   );
 
   const videoSec = frame / Math.max(1, fps);
@@ -141,8 +123,9 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
     return analysis.harmony.slice(windowStart, windowStart + 4);
   }, [activeProgression, activeChord, analysis.harmony]);
 
-  // Select active layout mode (defaults to flagship Piano-Roll & Voice-Leading spotlight!)
-  const layoutMode: SceneLayoutMode = activeScene?.layout_mode ?? "piano_roll_spotlight";
+  // Keep dark-studio visual consistency across the entire video: always use Piano Roll or DAW (never Jianpu paper)
+  const layoutMode: "piano_roll_spotlight" | "arrangement_daw" =
+    activeScene?.layout_mode === "arrangement_daw" ? "arrangement_daw" : "piano_roll_spotlight";
 
   // Smooth Vox-style scene entrance spring + subtle camera-blur cut on section change
   const sceneElapsedSec = Math.max(0, musicSec - (activeScene?.start_sec ?? 0));
@@ -166,15 +149,6 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
     analysis.arrangement?.sections.find((s) => s.section_id === activeScene?.section_id) ?? null;
   const energyLevel = activeSecArr?.density_score ?? 0.55;
   const ambientGlowOpacity = 0.1 + energyLevel * 0.14 + beatPulse * 0.04;
-
-  // Select SVG sheet for score spotlight / studio split
-  const desiredFormat: NotationFormat =
-    activeScene?.notation_mode ?? draft.video_config.default_notation_mode ?? "jianpu";
-  const activeSheet: SheetMusicResult | null =
-    sheets[desiredFormat] ??
-    sheets[draft.video_config.default_notation_mode] ??
-    Object.values(sheets).find((s): s is SheetMusicResult => Boolean(s)) ??
-    null;
 
   const keyLabel = `${analysis.metadata.global_key.tonic} ${analysis.metadata.global_key.mode}`;
   const focusMode = activeScene?.visual_focus ?? "melody_contour";
@@ -418,7 +392,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 filter: sceneBlur > 0.2 ? `blur(${sceneBlur.toFixed(1)}px)` : undefined,
               }}
             >
-              {layoutMode === "piano_roll_spotlight" && (
+              {layoutMode === "piano_roll_spotlight" ? (
                 <PianoRollVoiceLeadingStage
                   ir={analysis}
                   musicSec={musicSec}
@@ -431,9 +405,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                   theme={theme}
                   isZh={isZh}
                 />
-              )}
-
-              {layoutMode === "arrangement_daw" && (
+              ) : (
                 <DAWArrangementStage
                   ir={analysis}
                   activeScene={activeScene}
@@ -449,67 +421,6 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                   isZh={isZh}
                 />
               )}
-
-              {layoutMode === "score_spotlight" && (
-                <ScoreSpotlightStage
-                  activeSheet={activeSheet}
-                  notationTitle={NOTATION_TITLES[desiredFormat]?.[langKey] ?? desiredFormat}
-                  activeScene={activeScene}
-                  activeMeasure={activeMeasure}
-                  musicSec={musicSec}
-                  activeChord={activeChord}
-                  activeProgression={activeProgression}
-                  progressionChords={progressionChords}
-                  showRoman={draft.video_config.show_roman_numerals}
-                  showScale={draft.video_config.show_chord_scales}
-                  beatPulse={beatPulse}
-                  theme={theme}
-                  isZh={isZh}
-                />
-              )}
-
-              {layoutMode === "studio_split" && (
-                <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1200px 1fr", gap: 18, minHeight: 0 }}>
-                  <ScoreSpotlightStage
-                    activeSheet={activeSheet}
-                    notationTitle={NOTATION_TITLES[desiredFormat]?.[langKey] ?? desiredFormat}
-                    activeScene={activeScene}
-                    activeMeasure={activeMeasure}
-                    musicSec={musicSec}
-                    activeChord={activeChord}
-                    activeProgression={activeProgression}
-                    progressionChords={progressionChords}
-                    showRoman={draft.video_config.show_roman_numerals}
-                    showScale={draft.video_config.show_chord_scales}
-                    beatPulse={beatPulse}
-                    theme={theme}
-                    isZh={isZh}
-                  />
-                  <div
-                    style={{
-                      backgroundColor: theme.surface,
-                      borderRadius: 18,
-                      border: `1.5px solid ${theme.border}`,
-                      padding: "20px 22px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 14,
-                    }}
-                  >
-                    <span style={{ fontSize: 12, fontFamily: "monospace", fontWeight: 800, color: theme.accent }}>
-                      {VISUAL_FOCUS_TITLES[focusMode]?.[langKey] ?? focusMode}
-                    </span>
-                    <DynamicFocusPanel
-                      mode={focusMode}
-                      ir={analysis}
-                      musicSec={musicSec}
-                      activeChord={activeChord}
-                      theme={theme}
-                      language={langKey}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* FLOATING VOX-STYLE KINETIC CALLOUT TOAST (ONLY WHEN ACTIVE!) */}
@@ -523,7 +434,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
               />
             )}
 
-            {/* PAUSE-AND-COMPARE Q&A SPLIT-SCREEN OVERLAY */}
+            {/* POST-MUSIC (OR INLINE) A/B COMPARISON SPLIT-SCREEN OVERLAY */}
             {lookup.mode === "qa" && lookup.qa && (
               <QAComparisonOverlay
                 qa={lookup.qa}
@@ -531,6 +442,7 @@ export const MusicVibeComposition: React.FC<MusicVibeCompositionProps> = ({
                 phase={lookup.qaPhase ?? "intro"}
                 theme={theme}
                 language={langKey}
+                qaPlacement={qaPlacement}
               />
             )}
           </div>

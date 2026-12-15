@@ -242,11 +242,7 @@ def _choose_scene_layout(
     if focus == "instrument_spotlight" and has_arrangement and prev_layout != "arrangement_daw":
         return "arrangement_daw"
 
-    # Closing section / contrasting phrase -> crisp zoomed sheet-music spotlight if previous wasn't score
-    if idx == total_scenes - 1 and prev_layout != "score_spotlight":
-        return "score_spotlight"
-
-    # Default back to flagship piano-roll voice-leading spotlight
+    # Keep visual language consistently in dark-studio Piano Roll (avoid switching to light Jianpu score sheets)
     return "piano_roll_spotlight"
 
 

@@ -349,6 +349,7 @@ export interface StoryboardDraft {
     show_vocal_hud: boolean;
     intro_duration_sec?: number;
     outro_duration_sec?: number;
+    qa_placement?: "after_music" | "inline";
     hook_tagline?: string | null;
     takeaways?: string[];
   };
