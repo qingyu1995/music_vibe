@@ -399,7 +399,12 @@ def parse_score_tracks(
         # Pass 1: inspect pitches + unpitched hits to classify track role
         pitches: list[int] = []
         unpitched_count = 0
-        flat_elems = list(part.flatten().notes)
+        # Exclude Harmony/ChordSymbol annotations (in music21, ChordSymbol subclasses Chord!)
+        flat_elems = [
+            e
+            for e in part.flatten().notes
+            if not isinstance(e, music21.harmony.Harmony)
+        ]
         for elem in flat_elems:
             if isinstance(elem, music21.note.Note):
                 pitches.append(int(elem.pitch.midi))
@@ -1026,6 +1031,8 @@ def extract_symbolic_ir(
     # Optional hybrid audio vocal acoustics enrichment
     vocal_analysis = VocalAnalysis(present=False)
     stem_backend_used: str | None = None
+    paired_stems = None
+    paired_sr = 22050
     duration_sec = timeline.measures[-1].end_sec if timeline.measures else 0.0
 
     if audio_path is not None and audio_path.exists():
@@ -1035,11 +1042,13 @@ def extract_symbolic_ir(
 
         emit("audio_prep", 0.78, f"Preparing paired audio {audio_path.name} for vocal acoustics")
         prepared = prepare_audio(audio_path, work_dir)
+        paired_sr = prepared.sample_rate
         duration_sec = max(duration_sec, prepared.duration_sec)
         stems = run_stem_separation(prepared, work_dir, profile, backend=stem_backend)
+        paired_stems = stems
         stem_backend_used = stems.backend_used
         if stems.has_vocals and profile.vocal_analysis_mode != "off":
-            emit("vocal_acoustics", 0.90, "Extracting vocal intonation, vibrato & dynamics from paired audio")
+            emit("vocal_acoustics", 0.88, "Extracting vocal intonation, vibrato & dynamics from paired audio")
             vocal_analysis = analyze_vocal_stem(
                 stems.vocals_path,
                 timeline.measures,
@@ -1048,7 +1057,7 @@ def extract_symbolic_ir(
             )
         gc.collect()
 
-    emit("form_segmentation", 0.95, "Segmenting symbolic form and visual focus sections")
+    emit("form_segmentation", 0.92, "Segmenting symbolic form and visual focus sections")
     sections = _segment_symbolic_sections(
         score,
         spans,
@@ -1058,6 +1067,24 @@ def extract_symbolic_ir(
         has_vocals=vocal_analysis.present or has_vocal_track,
         beats_per_bar=beats_per_bar,
     )
+
+    from music_vibe.mir.arrangement import (
+        extract_arrangement_from_stems,
+        extract_arrangement_from_tracks,
+        merge_hybrid_arrangement,
+    )
+
+    emit("arrangement", 0.96, "Analyzing multi-instrument arrangement layers, density, and register")
+    arrangement = extract_arrangement_from_tracks(tracks, sections, timeline.measures)
+    if paired_stems is not None:
+        stem_arr = extract_arrangement_from_stems(
+            paired_stems,
+            sections,
+            timeline.measures,
+            sr=paired_sr,
+            has_vocals=vocal_analysis.present,
+        )
+        arrangement = merge_hybrid_arrangement(arrangement, stem_arr)
 
     # Persist canonical MusicXML copy in mir/ for downstream notation & bundle provenance
     score_copy_path = mir_dir / "score.musicxml"
@@ -1075,6 +1102,8 @@ def extract_symbolic_ir(
         "explicit_chords_used": bool(explicit_chords),
         "tracks_count": len(tracks),
         "has_vocals": vocal_analysis.present,
+        "arrangement_source": arrangement.source,
+        "arrangement_roles": arrangement.detected_roles,
         "musicxml": score_copy_path.name if score_copy_path.exists() else score_path.name,
     }
     (mir_dir / "mir_backends.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")
@@ -1102,4 +1131,5 @@ def extract_symbolic_ir(
         harmony=harmony,
         key_regions=key_regions,
         vocal_analysis=vocal_analysis,
+        arrangement=arrangement,
     )

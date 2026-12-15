@@ -200,6 +200,49 @@ class VocalAnalysis(BaseModel):
     events: list[VocalEvent] = Field(default_factory=list)
 
 
+class InstrumentLayerSummary(BaseModel):
+    """Per-instrument or per-stem activity, density, register, and role summary."""
+
+    role: str
+    instrument: str
+    source: Literal["symbolic", "audio_stem", "hybrid"] = "audio_stem"
+    active: bool = True
+    activity_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    energy_db: float | None = None
+    note_density_per_bar: float | None = None
+    onset_density_per_bar: float | None = None
+    polyphony_avg: float | None = None
+    register_low: str | None = None
+    register_high: str | None = None
+    spectral_centroid_hz: float | None = None
+    pattern_role: str = ""
+
+
+class SectionArrangement(BaseModel):
+    """Arrangement snapshot for one musical section (entries, dropouts, density, and layers)."""
+
+    section_id: str
+    section_label: str
+    measure_range: tuple[int, int]
+    time_range: tuple[float, float]
+    active_layers: list[str] = Field(default_factory=list)
+    entered_layers: list[str] = Field(default_factory=list)
+    exited_layers: list[str] = Field(default_factory=list)
+    density_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    texture: Literal["sparse", "medium", "dense", "breakdown", "climax"] = "medium"
+    layers: list[InstrumentLayerSummary] = Field(default_factory=list)
+
+
+class ArrangementAnalysis(BaseModel):
+    """Whole-track and section-by-section instrumentation, texture, and energy arc."""
+
+    source: Literal["none", "audio_stems", "symbolic_tracks", "hybrid"] = "none"
+    detected_roles: list[str] = Field(default_factory=list)
+    layers_overall: list[InstrumentLayerSummary] = Field(default_factory=list)
+    sections: list[SectionArrangement] = Field(default_factory=list)
+    energy_arc: list[float] = Field(default_factory=list)
+
+
 class TheoryFinding(BaseModel):
     id: str
     category: Literal["harmony", "melody", "rhythm", "form", "vocal", "arrangement"]
@@ -224,6 +267,7 @@ class MusicalIR(BaseModel):
     harmony: list[ChordEvent] = Field(default_factory=list)
     key_regions: list[KeyRegion] = Field(default_factory=list)
     vocal_analysis: VocalAnalysis = Field(default_factory=VocalAnalysis)
+    arrangement: ArrangementAnalysis = Field(default_factory=ArrangementAnalysis)
     theory_findings: list[TheoryFinding] = Field(default_factory=list)
 
     def key_for_measure(self, measure: int) -> KeyInfo:

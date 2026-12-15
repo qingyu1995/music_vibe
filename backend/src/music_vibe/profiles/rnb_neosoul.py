@@ -30,6 +30,7 @@ RNB_NEOSOUL_PROFILE = GenreProfile(
         "neosoul_voicing",
         "progression_pattern",
         "melodic_contour",
+        "arrangement",
         "vocal_performance",
     ),
     default_visual_focus="vocal_performance",
