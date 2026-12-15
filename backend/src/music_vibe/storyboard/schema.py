@@ -8,19 +8,30 @@ from pydantic import BaseModel, Field
 
 from music_vibe.theory.ir import NotationFormat, VisualFocusMode
 
+SceneLayoutMode = Literal[
+    "piano_roll_spotlight",
+    "arrangement_daw",
+    "score_spotlight",
+    "studio_split",
+]
+
 
 class VideoConfig(BaseModel):
-    """Video render configuration — defaults to 4K UHD (3840x2160)."""
+    """Video render configuration — defaults to 4K UHD (3840x2160) cinematic dark studio."""
 
     resolution: Literal["3840x2160", "1920x1080"] = "3840x2160"
     fps: Literal[30, 60] = 30
-    theme: Literal["warm_studio", "midnight_studio", "concert_ivory"] = "warm_studio"
+    theme: Literal["warm_studio", "midnight_studio", "concert_ivory"] = "midnight_studio"
     language: Literal["en", "zh"] = "en"
     default_notation_mode: NotationFormat = "dual_western_jianpu"
     show_progression_strip: bool = True
     show_roman_numerals: bool = True
     show_chord_scales: bool = True
     show_vocal_hud: bool = True
+    intro_duration_sec: float = Field(default=3.0, ge=0.0, le=8.0)
+    outro_duration_sec: float = Field(default=4.5, ge=0.0, le=10.0)
+    hook_tagline: str | None = None
+    takeaways: list[str] = Field(default_factory=list)
 
 
 class SceneSegment(BaseModel):
@@ -35,6 +46,7 @@ class SceneSegment(BaseModel):
     end_sec: float
     notation_mode: NotationFormat = "dual_western_jianpu"
     visual_focus: VisualFocusMode = "melody_contour"
+    layout_mode: SceneLayoutMode = "piano_roll_spotlight"
     progression_label: str | None = None
 
 
@@ -48,6 +60,7 @@ class CalloutItem(BaseModel):
     category: Literal["overview", "harmony", "melody", "rhythm", "vocal", "instrument"]
     title: str
     body: str
+    badge: str | None = None
     highlight_measures: list[int] = Field(default_factory=list)
 
 

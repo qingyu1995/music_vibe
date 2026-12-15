@@ -5,6 +5,7 @@ from __future__ import annotations
 from music_vibe.profiles.base import GenreProfile
 from music_vibe.storyboard.schema import (
     CalloutItem,
+    SceneLayoutMode,
     SceneSegment,
     StoryboardDraft,
     StoryboardValidationReport,
@@ -52,6 +53,44 @@ _FINDING_TITLE_ZH: dict[str, str] = {
     "phrase_structure": "乐句结构",
     "melodic_motif": "旋律动机",
     "melodic_sequence": "旋律模进",
+}
+
+_FINDING_BADGE_ZH: dict[str, str] = {
+    "recognized_progression": "核心套路",
+    "modal_interchange": "借用色彩!",
+    "borrowed_chord": "借用和弦!",
+    "cadence": "终止解决",
+    "authentic_cadence": "正格解决",
+    "deceptive_cadence": "阻碍进行",
+    "secondary_dominant": "副属离调!",
+    "ii_v_i": "ii–V–I",
+    "tritone_substitution": "三全音替代",
+    "backdoor_dominant": "后门属和弦",
+    "melodic_motif": "核心动机",
+    "melodic_sequence": "动机模进!",
+    "instrument_entry": "新声部进入!",
+    "texture_breakdown": "织体留白",
+    "arrangement_climax": "高潮满编!",
+    "comping_pattern_shift": "织体切换",
+    "form_architecture": "曲式结构",
+}
+
+_FINDING_BADGE_EN: dict[str, str] = {
+    "recognized_progression": "HOOK LOOP",
+    "modal_interchange": "BORROWED!",
+    "borrowed_chord": "BORROWED!",
+    "authentic_cadence": "PAC RESOLVE",
+    "deceptive_cadence": "DECEPTIVE",
+    "secondary_dominant": "SEC. DOM!",
+    "ii_v_i": "ii–V–I",
+    "tritone_substitution": "TRITONE SUB",
+    "melodic_motif": "MOTIF",
+    "melodic_sequence": "SEQUENCE!",
+    "instrument_entry": "NEW LAYER!",
+    "texture_breakdown": "BREAKDOWN",
+    "arrangement_climax": "CLIMAX!",
+    "comping_pattern_shift": "GROOVE SHIFT",
+    "form_architecture": "FORM ARC",
 }
 
 _VOCAL_TECH_ZH: dict[str, str] = {
@@ -139,7 +178,6 @@ def _choose_scene_visual_focus(
     previous_focus: VisualFocusMode | None,
 ) -> VisualFocusMode:
     """Pick the most informative Dynamic Focus Visualizer for a section."""
-    # Check if high-importance findings live inside this section
     overlapping_findings = [
         f
         for f in ir.theory_findings
@@ -177,17 +215,127 @@ def _choose_scene_visual_focus(
     return fallback
 
 
+def _choose_scene_layout(
+    section: SectionInfo,
+    ir: MusicalIR,
+    focus: VisualFocusMode,
+    idx: int,
+    total_scenes: int,
+    prev_layout: SceneLayoutMode | None,
+) -> SceneLayoutMode:
+    """Direct visual camera layout per section so the video breathes across multiple stages."""
+    has_arrangement = ir.arrangement.source != "none" and len(ir.arrangement.sections) > 0
+    sec_arr = next((a for a in ir.arrangement.sections if a.section_id == section.id), None)
+
+    # Opening section always launches with the flagship Piano-Roll & Voice-Leading spotlight
+    if idx == 0:
+        return "piano_roll_spotlight"
+
+    # Climax or prominent instrument entry -> full-width DAW multi-track arrangement stage
+    if (
+        has_arrangement
+        and sec_arr is not None
+        and (sec_arr.texture == "climax" or (len(sec_arr.entered_layers) > 0 and prev_layout != "arrangement_daw"))
+    ):
+        return "arrangement_daw"
+
+    if focus == "instrument_spotlight" and has_arrangement and prev_layout != "arrangement_daw":
+        return "arrangement_daw"
+
+    # Closing section / contrasting phrase -> crisp zoomed sheet-music spotlight if previous wasn't score
+    if idx == total_scenes - 1 and prev_layout != "score_spotlight":
+        return "score_spotlight"
+
+    # Default back to flagship piano-roll voice-leading spotlight
+    return "piano_roll_spotlight"
+
+
+def _build_hook_tagline(ir: MusicalIR, is_zh: bool) -> str:
+    """Compose a concise grounded thesis tagline for the opening Title Hook card."""
+    form_letters = "".join(s.form_letter for s in ir.sections if s.form_letter)
+    parts: list[str] = []
+    if form_letters:
+        parts.append(f"{form_letters} 曲式" if is_zh else f"{form_letters} form")
+    if ir.motifs:
+        parts.append(
+            f"{len(ir.motifs)} 组核心旋律动机" if is_zh else f"{len(ir.motifs)} recurring motifs"
+        )
+    sec_dom_count = sum(1 for c in ir.harmonic_events() if c.secondary_target)
+    borrowed_count = sum(1 for f in ir.theory_findings if f.type in {"modal_interchange", "borrowed_chord"})
+    if sec_dom_count > 0:
+        parts.append(f"{sec_dom_count} 处副属离调" if is_zh else f"{sec_dom_count} secondary dominants")
+    if borrowed_count > 0:
+        parts.append(f"{borrowed_count} 处同主音借用" if is_zh else f"{borrowed_count} borrowed chords")
+    if ir.arrangement.source != "none" and ir.arrangement.detected_roles:
+        parts.append(
+            f"{len(ir.arrangement.detected_roles)} 轨阶梯编曲"
+            if is_zh
+            else f"{len(ir.arrangement.detected_roles)}-layer arrangement arc"
+        )
+    if parts:
+        sep = " · "
+        return sep.join(parts[:4])
+    return (
+        f"{ir.metadata.global_key.label} · {round(ir.metadata.bpm_global)} BPM 作曲与编曲拆解"
+        if is_zh
+        else f"{ir.metadata.global_key.label} · {round(ir.metadata.bpm_global)} BPM Composition & Arrangement Breakdown"
+    )
+
+
+def _build_takeaways(ir: MusicalIR, is_zh: bool) -> list[str]:
+    """Assemble 3–4 concise reusable songwriting/arranging takeaways for the Outro Recap card."""
+    items: list[str] = []
+    if ir.progressions:
+        p0 = ir.progressions[0]
+        romans = " → ".join(p0.roman_sequence[:4])
+        items.append(
+            f"和声骨架：{p0.label}（{romans}），通过转位低音增强流畅度"
+            if is_zh
+            else f"Harmonic engine: {p0.label} ({romans}) with smooth bass voice-leading"
+        )
+    if any(c.secondary_target for c in ir.harmonic_events()):
+        sd = next(c for c in ir.harmonic_events() if c.secondary_target)
+        items.append(
+            f"拍级离调：第 {sd.measure} 小节切入 {sd.symbol}（{sd.roman_numeral}），瞬间拉升推进张力"
+            if is_zh
+            else f"Beat-level tonicization: {sd.symbol} ({sd.roman_numeral}) at m.{sd.measure} adds forward pull"
+        )
+    if any(f.type in {"modal_interchange", "borrowed_chord"} for f in ir.theory_findings):
+        bf = next(f for f in ir.theory_findings if f.type in {"modal_interchange", "borrowed_chord"})
+        items.append(
+            f"明暗对比：第 {bf.measure_range[0]} 小节借用同主音小调色彩，反衬主和弦明亮释放"
+            if is_zh
+            else f"Modal contrast: borrowed color at m.{bf.measure_range[0]} brightens the tonic release"
+        )
+    if ir.motifs:
+        m0 = ir.motifs[0]
+        items.append(
+            f"动机经济性：{m0.label} 全曲再现 {len(m0.occurrences)} 次（模进/移调/八度升华）"
+            if is_zh
+            else f"Motivic economy: {m0.label} recurs {len(m0.occurrences)}× via sequence & transposition"
+        )
+    if ir.arrangement.source != "none" and len(ir.arrangement.sections) >= 2:
+        items.append(
+            f"阶梯加法配器：能量从 {ir.arrangement.energy_arc[0]:.2f} 逐段推升至 {max(ir.arrangement.energy_arc):.2f} 满编高潮"
+            if is_zh
+            else f"Additive layering: arrangement density builds from {ir.arrangement.energy_arc[0]:.2f} to {max(ir.arrangement.energy_arc):.2f} climax"
+        )
+    return items[:4]
+
+
 def build_initial_storyboard(
     ir: MusicalIR,
     profile: GenreProfile,
     *,
     language: str = "en",
 ) -> StoryboardDraft:
-    """Create a 4K UHD readability-paced video draft from Canonical IR + GenreProfile."""
+    """Create a 4K UHD readability-paced multi-layout video draft from Canonical IR + GenreProfile."""
     is_zh = language.strip().lower().startswith("zh")
     lang_code = "zh" if is_zh else "en"
     scenes: list[SceneSegment] = []
     prev_focus: VisualFocusMode | None = None
+    prev_layout: SceneLayoutMode | None = None
+    total_sections = len(ir.sections)
 
     for idx, section in enumerate(ir.sections):
         prog_label: str | None = None
@@ -197,7 +345,9 @@ def build_initial_storyboard(
                 break
 
         focus = _choose_scene_visual_focus(section, ir, profile, prev_focus)
+        layout = _choose_scene_layout(section, ir, focus, idx, total_sections, prev_layout)
         prev_focus = focus
+        prev_layout = layout
 
         notation_mode = profile.default_notation
         if focus == "instrument_spotlight" and ir.metadata.has_guitar and "guitar_tab" in profile.supported_notations:
@@ -214,18 +364,22 @@ def build_initial_storyboard(
                 end_sec=round(section.end_sec, 2),
                 notation_mode=notation_mode,
                 visual_focus=focus,
+                layout_mode=layout,
                 progression_label=prog_label,
             )
         )
 
     # Candidate callouts: combine theory findings + standout vocal events, prioritize by importance
-    candidates: list[tuple[float, float, int, int, str, str, str]] = []
+    candidates: list[tuple[float, float, int, int, str, str, str, str | None]] = []
     for finding in ir.theory_findings:
         cat = finding.category if finding.category in {"harmony", "melody", "rhythm", "vocal", "instrument"} else "overview"
         callout_title = (
             _FINDING_TITLE_ZH.get(finding.type, finding.type.replace("_", " ").title())
             if is_zh
             else finding.type.replace("_", " ").title()
+        )
+        badge = (
+            _FINDING_BADGE_ZH.get(finding.type) if is_zh else _FINDING_BADGE_EN.get(finding.type)
         )
         candidates.append(
             (
@@ -236,6 +390,7 @@ def build_initial_storyboard(
                 cat,
                 callout_title,
                 _trim_callout_body(finding.summary),
+                badge,
             )
         )
 
@@ -255,6 +410,7 @@ def build_initial_storyboard(
                     "vocal",
                     vocal_title,
                     _trim_callout_body(ev.critique),
+                    "人声高光" if is_zh else "VOCAL PEAK",
                 )
             )
 
@@ -265,7 +421,7 @@ def build_initial_storyboard(
     callouts: list[CalloutItem] = []
     last_end = -MIN_GAP_SEC
 
-    for start_raw, _imp, m_start, m_end, cat, title, body in candidates:
+    for start_raw, _imp, m_start, m_end, cat, title, body, badge in candidates:
         word_count = max(1.0, count_reading_units(body))
         required_dur = min(MAX_CALLOUT_SEC, max(MIN_CALLOUT_SEC, word_count / WORDS_PER_SEC + 0.6))
         start = max(0.3, start_raw, last_end + MIN_GAP_SEC)
@@ -284,6 +440,7 @@ def build_initial_storyboard(
                 category=cat,  # type: ignore[arg-type]
                 title=title,
                 body=body,
+                badge=badge,
                 highlight_measures=list(range(m_start, max(m_start, m_end) + 1)),
             )
         )
@@ -292,9 +449,14 @@ def build_initial_storyboard(
     return StoryboardDraft(
         video_config=VideoConfig(
             resolution="3840x2160",
+            theme="midnight_studio",
             language=lang_code,  # type: ignore[arg-type]
             default_notation_mode=profile.default_notation,
             show_vocal_hud=ir.vocal_analysis.present,
+            intro_duration_sec=3.0,
+            outro_duration_sec=4.5,
+            hook_tagline=_build_hook_tagline(ir, is_zh),
+            takeaways=_build_takeaways(ir, is_zh),
         ),
         scenes=scenes,
         callouts=callouts,
@@ -302,9 +464,11 @@ def build_initial_storyboard(
 
 
 def compute_effective_duration(draft: StoryboardDraft, base_duration_sec: float) -> float:
-    """Total rendered video duration = audio duration + all Pause-and-Compare Q&A inserts."""
+    """Total rendered video duration = intro + audio + Q&A inserts + outro."""
+    intro_dur = max(0.0, float(draft.video_config.intro_duration_sec or 0.0))
+    outro_dur = max(0.0, float(draft.video_config.outro_duration_sec or 0.0))
     qa_total = sum(max(2.0, qa.duration_sec) for qa in draft.qa_comparisons)
-    return round(max(1.0, base_duration_sec) + qa_total, 2)
+    return round(intro_dur + max(1.0, base_duration_sec) + qa_total + outro_dur, 2)
 
 
 def validate_storyboard(draft: StoryboardDraft, ir: MusicalIR) -> StoryboardValidationReport:

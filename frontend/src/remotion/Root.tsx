@@ -151,7 +151,14 @@ const calculateMetadata: CalculateMetadataFunction<MusicVibeCompositionProps> = 
   const fps = props.draft.video_config.fps || 30;
   const is1080 = props.draft.video_config.resolution === "1920x1080";
   const baseDur = props.analysis.metadata.duration_sec || 12;
-  const { totalDurationSec } = buildCompositeTimeline(baseDur, props.draft.qa_comparisons);
+  const introDur = props.draft.video_config.intro_duration_sec ?? 0;
+  const outroDur = props.draft.video_config.outro_duration_sec ?? 0;
+  const { totalDurationSec } = buildCompositeTimeline(
+    baseDur,
+    props.draft.qa_comparisons,
+    introDur,
+    outroDur
+  );
   return {
     width: is1080 ? 1920 : 3840,
     height: is1080 ? 1080 : 2160,

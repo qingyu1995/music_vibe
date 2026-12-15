@@ -99,7 +99,13 @@ def test_storyboard_readability_budget_and_validator(tmp_path: Path) -> None:
         profile = default_profile_registry.get("modern_pop")
         draft = build_initial_storyboard(ir, profile)
         assert draft.video_config.resolution == "3840x2160"
+        assert draft.video_config.theme == "midnight_studio"
+        assert draft.video_config.intro_duration_sec > 0
+        assert draft.video_config.outro_duration_sec > 0
+        assert draft.video_config.hook_tagline
+        assert len(draft.video_config.takeaways) >= 1
         assert len(draft.scenes) >= 1
+        assert draft.scenes[0].layout_mode == "piano_roll_spotlight"
 
         # Verify readability constraints on every generated callout
         sorted_callouts = sorted(draft.callouts, key=lambda c: c.start_sec)
@@ -111,7 +117,12 @@ def test_storyboard_readability_budget_and_validator(tmp_path: Path) -> None:
 
         report = validate_storyboard(draft, ir)
         assert report.scene_count == len(draft.scenes)
-        assert report.effective_duration_sec >= report.base_duration_sec
+        expected_min = (
+            report.base_duration_sec
+            + draft.video_config.intro_duration_sec
+            + draft.video_config.outro_duration_sec
+        )
+        assert report.effective_duration_sec >= expected_min - 0.05
 
         # Introduce overlapping & overly verbose callouts and confirm validator catches them
         bad_draft = StoryboardDraft.model_validate(draft.model_dump())
