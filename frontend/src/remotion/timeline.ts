@@ -134,13 +134,15 @@ export const VIDEO_THEMES: Record<
 
 /**
  * Build an ordered composite video timeline:
- * [optional Intro Hook] -> [Music + spliced Pause-and-Compare Q&A inserts] -> [optional Outro Recap].
+ * - qaPlacement = "after_music" (default): [Intro Hook] -> [Full uninterrupted Music] -> [Post-music A/B Q&A summary] -> [Style Highlights Outro]
+ * - qaPlacement = "inline": [Intro Hook] -> [Music with mid-song Q&A pauses] -> [Style Highlights Outro]
  */
 export function buildCompositeTimeline(
   baseDurationSec: number,
   qaComparisons: QAComparisonSegment[],
   introDurationSec = 0,
-  outroDurationSec = 0
+  outroDurationSec = 0,
+  qaPlacement: "after_music" | "inline" = "after_music"
 ): { segments: CompositeSegment[]; totalDurationSec: number } {
   const safeBase = Math.max(1.0, baseDurationSec);
   const safeIntro = Math.max(0, introDurationSec || 0);
@@ -161,44 +163,70 @@ export function buildCompositeTimeline(
     cursorVideo += safeIntro;
   }
 
-  for (const qa of sortedQA) {
-    const trigger = Math.min(safeBase, Math.max(cursorMusic, qa.trigger_sec));
-    if (trigger > cursorMusic + 0.02) {
-      const musicDur = trigger - cursorMusic;
+  if (qaPlacement === "after_music") {
+    // Play the entire piece continuously without interruption
+    segments.push({
+      kind: "music",
+      id: "music_full",
+      videoStart: cursorVideo,
+      videoEnd: cursorVideo + safeBase,
+      musicStart: 0,
+      musicEnd: safeBase,
+    });
+    cursorVideo += safeBase;
+
+    // Follow with all A/B comparison segments as a dedicated post-music summary chapter
+    for (const qa of sortedQA) {
+      const qaDur = Math.max(4.0, qa.duration_sec || 12.0);
+      segments.push({
+        kind: "qa",
+        id: `qa_seg_${qa.id}`,
+        videoStart: cursorVideo,
+        videoEnd: cursorVideo + qaDur,
+        qa,
+      });
+      cursorVideo += qaDur;
+    }
+  } else {
+    for (const qa of sortedQA) {
+      const trigger = Math.min(safeBase, Math.max(cursorMusic, qa.trigger_sec));
+      if (trigger > cursorMusic + 0.02) {
+        const musicDur = trigger - cursorMusic;
+        segments.push({
+          kind: "music",
+          id: `music_${segments.length}`,
+          videoStart: cursorVideo,
+          videoEnd: cursorVideo + musicDur,
+          musicStart: cursorMusic,
+          musicEnd: trigger,
+        });
+        cursorVideo += musicDur;
+        cursorMusic = trigger;
+      }
+
+      const qaDur = Math.max(4.0, qa.duration_sec || 12.0);
+      segments.push({
+        kind: "qa",
+        id: `qa_seg_${qa.id}`,
+        videoStart: cursorVideo,
+        videoEnd: cursorVideo + qaDur,
+        qa,
+      });
+      cursorVideo += qaDur;
+    }
+
+    if (cursorMusic < safeBase) {
+      const tailDur = safeBase - cursorMusic;
       segments.push({
         kind: "music",
         id: `music_${segments.length}`,
         videoStart: cursorVideo,
-        videoEnd: cursorVideo + musicDur,
+        videoEnd: cursorVideo + tailDur,
         musicStart: cursorMusic,
-        musicEnd: trigger,
+        musicEnd: safeBase,
       });
-      cursorVideo += musicDur;
-      cursorMusic = trigger;
+      cursorVideo += tailDur;
     }
-
-    const qaDur = Math.max(4.0, qa.duration_sec || 12.0);
-    segments.push({
-      kind: "qa",
-      id: `qa_seg_${qa.id}`,
-      videoStart: cursorVideo,
-      videoEnd: cursorVideo + qaDur,
-      qa,
-    });
-    cursorVideo += qaDur;
-  }
-
-  if (cursorMusic < safeBase) {
-    const tailDur = safeBase - cursorMusic;
-    segments.push({
-      kind: "music",
-      id: `music_${segments.length}`,
-      videoStart: cursorVideo,
-      videoEnd: cursorVideo + tailDur,
-      musicStart: cursorMusic,
-      musicEnd: safeBase,
-    });
-    cursorVideo += tailDur;
   }
 
   if (safeOutro > 0.05) {

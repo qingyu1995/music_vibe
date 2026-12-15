@@ -1944,7 +1944,7 @@ export const TakeawayOutroScene: React.FC<{
             borderRadius: 999,
           }}
         >
-          {isZh ? "创作与编曲复盘 · KEY TAKEAWAYS" : "COMPOSITION & ARRANGEMENT TAKEAWAYS"}
+          {isZh ? `《${ir.metadata.title}》 · 风格亮点复盘` : `${ir.metadata.title} · STYLE HIGHLIGHTS`}
         </span>
         <h2
           style={{
@@ -1955,9 +1955,7 @@ export const TakeawayOutroScene: React.FC<{
             color: theme.ink,
           }}
         >
-          {isZh
-            ? `从《${ir.metadata.title}》带走的 ${items.length} 个技法`
-            : `${items.length} Techniques to Reuse from ${ir.metadata.title}`}
+          {isZh ? "这首曲子的风格特色与亮点" : "Style & Arrangement Highlights"}
         </h2>
       </div>
 
