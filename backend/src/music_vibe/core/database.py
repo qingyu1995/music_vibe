@@ -20,6 +20,7 @@ class ProjectRecord(BaseModel):
     id: str
     title: str
     audio_filename: str | None = None
+    score_filename: str | None = None
     genre_profile: str = "modern_pop"
     ai_mode: str = "antigravity"
     language: str = "en"
@@ -72,6 +73,7 @@ class Database:
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
                     audio_filename TEXT,
+                    score_filename TEXT,
                     genre_profile TEXT NOT NULL DEFAULT 'modern_pop',
                     ai_mode TEXT NOT NULL DEFAULT 'antigravity',
                     language TEXT NOT NULL DEFAULT 'en',
@@ -98,10 +100,12 @@ class Database:
                 );
                 """
             )
-            # Migrate existing SQLite databases created before language support
+            # Migrate existing SQLite databases created before language / symbolic score support
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
             if "language" not in columns:
                 conn.execute("ALTER TABLE projects ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
+            if "score_filename" not in columns:
+                conn.execute("ALTER TABLE projects ADD COLUMN score_filename TEXT")
 
     @staticmethod
     def _row_to_project(row: sqlite3.Row) -> ProjectRecord:
@@ -110,6 +114,7 @@ class Database:
             id=row["id"],
             title=row["title"],
             audio_filename=row["audio_filename"],
+            score_filename=row["score_filename"] if "score_filename" in keys else None,
             genre_profile=row["genre_profile"],
             ai_mode=row["ai_mode"],
             language=row["language"] if "language" in keys and row["language"] else "en",
@@ -141,7 +146,8 @@ class Database:
         *,
         project_id: str,
         title: str,
-        audio_filename: str | None,
+        audio_filename: str | None = None,
+        score_filename: str | None = None,
         genre_profile: str,
         ai_mode: str,
         language: str = "en",
@@ -154,14 +160,15 @@ class Database:
             conn.execute(
                 """
                 INSERT INTO projects (
-                    id, title, audio_filename, genre_profile, ai_mode, language,
+                    id, title, audio_filename, score_filename, genre_profile, ai_mode, language,
                     status, progress, completed_stages_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
                     title,
                     audio_filename,
+                    score_filename,
                     genre_profile,
                     ai_mode,
                     language,
@@ -196,6 +203,8 @@ class Database:
         completed_stages: list[str] | None = None,
         genre_profile: str | None = None,
         language: str | None = None,
+        score_filename: str | None = None,
+        audio_filename: str | None = None,
     ) -> ProjectRecord | None:
         existing = self.get_project(project_id)
         if existing is None:
@@ -213,6 +222,8 @@ class Database:
                     completed_stages_json = ?,
                     genre_profile = ?,
                     language = ?,
+                    score_filename = ?,
+                    audio_filename = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -224,6 +235,8 @@ class Database:
                     json.dumps(completed_stages if completed_stages is not None else existing.completed_stages),
                     genre_profile if genre_profile is not None else existing.genre_profile,
                     language if language is not None else existing.language,
+                    score_filename if score_filename is not None else existing.score_filename,
+                    audio_filename if audio_filename is not None else existing.audio_filename,
                     now,
                     project_id,
                 ),

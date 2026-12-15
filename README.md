@@ -78,6 +78,7 @@ uv run music-vibe profiles                              # List registered genre 
 uv run music-vibe mcp                                   # Run the local stdio MCP server
 uv run music-vibe benchmark --markdown-out ../docs/BENCHMARKS.md  # Profile laptop RAM, speed & accuracy
 uv run music-vibe evaluate --audio song.wav --chords song.lab --beats song.beats --key "Eb major"  # Score a real annotated recording (mir_eval; needs the eval extra)
+uv run music-vibe analyze song.musicxml --audio song.wav --output-dir ./out  # Analyze a MusicXML/MXL/MIDI score (standalone or paired with audio, e.g. from muscriptor.kyutai.org)
 ```
 
 ### 3. Optional Cloud AI & MIR Backend Environment Variables

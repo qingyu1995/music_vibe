@@ -586,7 +586,11 @@ export default function StudioApp() {
                       ref={fileInputRef}
                       id="input-project-file"
                       type="file"
-                      accept={uploadMode === "audio" ? "audio/*,.wav,.mp3,.flac,.m4a" : ".zip,.mvibe.zip"}
+                      accept={
+                        uploadMode === "audio"
+                          ? "audio/*,.wav,.mp3,.flac,.m4a,.musicxml,.xml,.mxl,.mid,.midi"
+                          : ".zip,.mvibe.zip"
+                      }
                       className="sr-only"
                       onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
                     />

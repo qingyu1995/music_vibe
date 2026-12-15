@@ -73,6 +73,7 @@ uv run music-vibe profiles                              # 查看已注册的音�
 uv run music-vibe mcp                                   # 运行本地 stdio MCP 服务
 uv run music-vibe benchmark --markdown-out ../docs/BENCHMARKS.md  # 运行笔记本性能与准确率基准测试
 uv run music-vibe evaluate --audio song.wav --chords song.lab --beats song.beats --key "Eb major"  # 用带标注的真实录音评估（mir_eval；需安装 eval 额外依赖）
+uv run music-vibe analyze song.musicxml --audio song.wav --output-dir ./out  # 分析 MusicXML/MXL/MIDI 乐谱（可单独分析，也可配合原音频提取人声表现）
 ```
 
 ### 3. 可选环境变量
