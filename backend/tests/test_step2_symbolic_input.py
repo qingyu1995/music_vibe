@@ -400,6 +400,34 @@ def test_api_standalone_musicxml_hybrid_audio_and_bundle_roundtrip(tmp_path: Pat
         assert attach_resp.status_code == 200
         assert attach_resp.json()["score_filename"] == "updated.musicxml"
 
+        # 4) Explicit audio_file + score_file without primary `file`, plus validation
+        explicit_resp = client.post(
+            "/api/projects",
+            files={
+                "audio_file": ("paired_song.wav", wav_bytes, "audio/wav"),
+                "score_file": ("paired_score.musicxml", xml_bytes, "application/vnd.recordare.musicxml+xml"),
+            },
+            data={"genre_profile": "modern_pop", "auto_analyze": "false"},
+        )
+        assert explicit_resp.status_code == 201
+        eproj = explicit_resp.json()
+        assert eproj["title"] == "paired_song"
+        assert eproj["audio_filename"] == "paired_song.wav"
+        assert eproj["score_filename"] == "paired_score.musicxml"
+
+        no_file_resp = client.post(
+            "/api/projects",
+            data={"genre_profile": "modern_pop", "auto_analyze": "false"},
+        )
+        assert no_file_resp.status_code == 400
+
+        bad_audio_resp = client.post(
+            "/api/projects",
+            files={"audio_file": ("wrong.musicxml", xml_bytes, "application/xml")},
+            data={"genre_profile": "modern_pop", "auto_analyze": "false"},
+        )
+        assert bad_audio_resp.status_code == 400
+
 
 def test_cli_analyze_and_evaluate_with_symbolic_score(tmp_path: Path) -> None:
     score = _build_muscriptor_style_band_score(["G", "D", "Em", "C"], bpm=120.0)
